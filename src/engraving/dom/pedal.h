@@ -58,6 +58,8 @@ class Pedal final : public TextLineBase
     DECLARE_CLASSOF(ElementType::PEDAL)
 
     Sid getPropertyStyle(Pid) const override;
+    double rosetteEndCenterOffsetX(const Segment* endSeg) const;
+    double startOffsetX(const Segment* startSeg) const;
 
 protected:
     PointF linePos(Grip, System**) const override;
@@ -73,9 +75,14 @@ public:
     LineSegment* createLineSegment(System* parent) override;
     PropertyValue propertyDefault(Pid propertyId) const override;
     bool setProperty(Pid propertyId, const PropertyValue& v) override;
+    void triggerLayout() const override;
 
     Pedal* findNextInStaff() const;
+    Pedal* findPrevInStaff() const;
     bool connect45HookToNext() const;
+    bool hasRosetteEnd() const;
+    bool alignRosetteToEndSegment() const;
+    bool canExtendAcrossSystemBreak() const;
 
     friend class PedalLine;
 };

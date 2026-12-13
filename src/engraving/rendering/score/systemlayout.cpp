@@ -1572,7 +1572,7 @@ void SystemLayout::collectSpannersToLayout(ElementsToLayout& elements, const Lay
             // TODO: pedal makes sense, but slur doesn't... to figure out
             if (spanner->isSlur() && !toSlur(spanner)->isCrossStaff() && !toSlur(spanner)->hasCrossBeams()) {
                 elements.slurs.push_back(spanner);
-            } else if (spanner->isPedal() && toPedal(spanner)->connect45HookToNext()) {
+            } else if (spanner->isPedal() && toPedal(spanner)->canExtendAcrossSystemBreak()) {
                 elements.pedal.push_back(spanner);
             }
         } else {

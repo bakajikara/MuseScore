@@ -695,6 +695,66 @@ TEST_F(Engraving_SpannersTests, spanners18_pedalOverriddenStyledProperties)
 }
 
 namespace {
+static Measure* appendMeasure(MasterScore* score, const Fraction& timeSig)
+{
+    Measure* prev = score->lastMeasure();
+    const Fraction tick = prev ? prev->endTick() : Fraction(0, 1);
+    Measure* measure = Factory::createMeasure(score->dummy()->system());
+    measure->setTick(tick);
+    measure->setTimesig(timeSig);
+    measure->setTicks(timeSig);
+    score->measures()->append(measure);
+    return measure;
+}
+
+static Rest* addRestAt(Score* score, const Fraction& tick, track_idx_t track, DurationType durType, const Fraction& ticks)
+{
+    Measure* measure = score->tick2measure(tick);
+    Segment* seg = measure->getSegment(SegmentType::ChordRest, tick);
+    Rest* rest = Factory::createRest(seg, TDuration(durType));
+    rest->setTrack(track);
+    rest->setTicks(ticks);
+    seg->add(rest);
+    return rest;
+}
+
+static Pedal* createRosettePedal(Score* score, const Fraction& tick, const Fraction& tick2, track_idx_t track = 0,
+                                 bool lineVisible = false, HookType endHookType = HookType::ROSETTE)
+{
+    Pedal* pedal = Factory::createPedal(score->dummy());
+    pedal->setLineVisible(lineVisible);
+    pedal->setEndHookType(endHookType);
+    pedal->setBeginText(Pedal::PEDAL_SYMBOL);
+    pedal->setContinueText(pedal->propertyDefault(Pid::CONTINUE_TEXT).value<String>());
+    pedal->setEndText(Pedal::STAR_SYMBOL);
+    pedal->setTick(tick);
+    pedal->setTicks(tick2 - tick);
+    pedal->setTrack(track);
+    pedal->setTrack2(track);
+    return pedal;
+}
+
+static void addLineBreak(Measure* measure)
+{
+    LayoutBreak* lb = Factory::createLayoutBreak(measure);
+    lb->setLayoutBreakType(LayoutBreakType::LINE);
+    lb->setTrack(0);
+    measure->add(lb);
+}
+
+static double chordCenterXInSystem(const Chord* chord)
+{
+    const Note* note = chord->up() ? chord->downNote() : chord->upNote();
+    const Segment* seg = chord->segment();
+    return seg->measure()->x() + seg->x() + chord->x() + note->x() + note->noteheadCenterX();
+}
+
+static double restCenterXInSystem(const Rest* rest)
+{
+    const Segment* seg = rest->segment();
+    return seg->measure()->x() + seg->x() + rest->x() + rest->centerX();
+}
+
 static double endTextCenterXInSystem(const PedalSegment* seg)
 {
     return seg->x() + seg->endText()->x() + seg->endText()->ldata()->bbox().center().x();
@@ -811,6 +871,332 @@ TEST_F(Engraving_SpannersTests, spanners19_pedalEndTextWithHooksAndPrinting)
         score->removeSpanner(pedal);
         delete pedal;
     }
+
+    delete score;
+}
+
+TEST_F(Engraving_SpannersTests, spanners20_pedalRosetteMidMeasure)
+{
+    MCursor c;
+    c.setTimeSig(Fraction(4, 4));
+    c.createScore(nullptr, u"test");
+    c.addPart(u"piano");
+    c.move(0, Fraction(0, 1));
+    c.addTimeSig(Fraction(4, 4));
+    c.addChord(60, TDuration(DurationType::V_QUARTER));
+    c.addChord(62, TDuration(DurationType::V_QUARTER));
+    Chord* beat3Chord = c.addChord(64, TDuration(DurationType::V_QUARTER));
+    c.addChord(65, TDuration(DurationType::V_QUARTER));
+
+    MasterScore* score = c.score();
+    Pedal* pedal = createRosettePedal(score, Fraction(0, 4), Fraction(2, 4), 0, false);
+    score->addSpanner(pedal);
+    score->doLayout();
+
+    ASSERT_EQ(pedal->spannerSegments().size(), 1);
+    const PedalSegment* seg = toPedalSegment(pedal->frontSegment());
+    const double expectedCenterX = chordCenterXInSystem(beat3Chord);
+    EXPECT_TRUE(pedal->alignRosetteToEndSegment());
+    EXPECT_NEAR(endTextCenterXInSystem(seg), expectedCenterX, 0.01);
+
+    // Visible line ends GAP_BETWEEN_TEXT_AND_LINE before the centered asterisk
+    pedal->setLineVisible(true);
+    score->doLayout();
+    seg = toPedalSegment(pedal->frontSegment());
+    EXPECT_NEAR(endTextCenterXInSystem(seg), expectedCenterX, 0.01);
+    ASSERT_GE(seg->ldata()->npoints, 2);
+    const double lineEndX = seg->x() + seg->ldata()->points.at(seg->ldata()->npoints - 1).x();
+    const double lineTextGap = pedal->gapBetweenTextAndLine().toMM(pedal->spatium());
+    EXPECT_NEAR(lineEndX, endTextLeftXInSystem(seg) - lineTextGap, 0.01);
+
+    // Printing mode with lineVisible=false matches chord center
+    pedal->setLineVisible(false);
+    score->setPrinting(true);
+    score->doLayout();
+    EXPECT_NEAR(endTextCenterXInSystem(toPedalSegment(pedal->frontSegment())), expectedCenterX, 0.01);
+
+    delete score;
+}
+
+TEST_F(Engraving_SpannersTests, spanners21_pedalRosetteRestAndTimeTick)
+{
+    MCursor c;
+    c.setTimeSig(Fraction(4, 4));
+    c.createScore(nullptr, u"test");
+    c.addPart(u"piano");
+    MasterScore* score = c.score();
+    score->parts().front()->setStaves(2);
+    c.move(0, Fraction(0, 1));
+    c.addTimeSig(Fraction(4, 4));
+
+    // Measure 1: RH 4 quarters, LH whole note (TimeTick at 2/4 aligns with RH beat 3)
+    c.move(0, Fraction(0, 4));
+    c.addChord(72, TDuration(DurationType::V_QUARTER));
+    c.addChord(74, TDuration(DurationType::V_QUARTER));
+    Chord* rhBeat3 = c.addChord(76, TDuration(DurationType::V_QUARTER));
+    c.addChord(77, TDuration(DurationType::V_QUARTER));
+    c.move(4, Fraction(0, 4));
+    c.addChord(48, TDuration(DurationType::V_WHOLE));
+
+    // Measure 2: 4 quarter rests on both staves
+    Measure* m2 = appendMeasure(score, Fraction(4, 4));
+    Rest* lhM2Beat3Rest = nullptr;
+    for (int i = 0; i < 4; ++i) {
+        const Fraction t = m2->tick() + Fraction(i, 4);
+        addRestAt(score, t, 0, DurationType::V_QUARTER, Fraction(1, 4));
+        Rest* r = addRestAt(score, t, 4, DurationType::V_QUARTER, Fraction(1, 4));
+        if (i == 2) {
+            lhM2Beat3Rest = r;
+        }
+    }
+
+    // Measure 3: Full-measure rests on both staves (pure mid-air TimeTick at beat 3)
+    Measure* m3 = appendMeasure(score, Fraction(4, 4));
+    addRestAt(score, m3->tick(), 0, DurationType::V_MEASURE, m3->ticks());
+    addRestAt(score, m3->tick(), 4, DurationType::V_MEASURE, m3->ticks());
+
+    Pedal* timeTickWithRhChord = createRosettePedal(score, Fraction(0, 4), Fraction(2, 4), 4);
+    Pedal* quarterRestPedal = createRosettePedal(score, Fraction(4, 4), Fraction(6, 4), 4);
+    Pedal* pureTimeTickPedal = createRosettePedal(score, Fraction(8, 4), Fraction(10, 4), 4);
+    score->addSpanner(timeTickWithRhChord);
+    score->addSpanner(quarterRestPedal);
+    score->addSpanner(pureTimeTickPedal);
+    score->doLayout();
+
+    EXPECT_NEAR(endTextCenterXInSystem(toPedalSegment(timeTickWithRhChord->frontSegment())),
+                chordCenterXInSystem(rhBeat3), 0.01);
+    EXPECT_NEAR(endTextCenterXInSystem(toPedalSegment(quarterRestPedal->frontSegment())),
+                restCenterXInSystem(lhM2Beat3Rest), 0.01);
+
+    const Segment* ttSeg = pureTimeTickPedal->endSegment();
+    ASSERT_TRUE(ttSeg && ttSeg->isTimeTickType());
+    EXPECT_NEAR(endTextCenterXInSystem(toPedalSegment(pureTimeTickPedal->frontSegment())),
+                ttSeg->measure()->x() + ttSeg->x() + 0.5 * pureTimeTickPedal->symWidth(SymId::noteheadBlack), 0.01);
+
+    delete score;
+}
+
+TEST_F(Engraving_SpannersTests, spanners22_pedalRosetteBarlineSystemBreakAndFullMeasureRest)
+{
+    MCursor c;
+    c.setTimeSig(Fraction(4, 4));
+    c.createScore(nullptr, u"test");
+    c.addPart(u"piano");
+    MasterScore* score = c.score();
+    score->parts().front()->setStaves(2);
+    c.move(0, Fraction(0, 1));
+    c.addTimeSig(Fraction(4, 4));
+
+    Chord* rhM3Beat1 = nullptr;
+    for (int m = 0; m < 3; ++m) {
+        c.move(0, Fraction(m * 4, 4));
+        for (int b = 0; b < 4; ++b) {
+            Chord* ch = c.addChord(72, TDuration(DurationType::V_QUARTER));
+            if (m == 2 && b == 0) {
+                rhM3Beat1 = ch;
+            }
+        }
+    }
+
+    Chord* lhM2Beat1 = nullptr;
+    for (int m = 0; m < 2; ++m) {
+        c.move(4, Fraction(m * 4, 4));
+        for (int b = 0; b < 4; ++b) {
+            Chord* ch = c.addChord(48, TDuration(DurationType::V_QUARTER));
+            if (m == 1 && b == 0) {
+                lhM2Beat1 = ch;
+            }
+        }
+    }
+    Measure* m1 = score->firstMeasure();
+    Measure* m2 = m1->nextMeasure();
+    Measure* m3 = m2->nextMeasure();
+    addRestAt(score, m3->tick(), 4, DurationType::V_MEASURE, m3->ticks());
+    addLineBreak(m1);
+
+    Pedal* acrossBreak = createRosettePedal(score, Fraction(0, 4), Fraction(4, 4), 4);
+    Pedal* ontoFullMeasureRest = createRosettePedal(score, Fraction(5, 4), Fraction(8, 4), 4);
+    score->addSpanner(acrossBreak);
+    score->addSpanner(ontoFullMeasureRest);
+    score->doLayout();
+
+    // System break crossing: 2 segments, no (Ped.) continue text on system 2, * centered under LH M2 beat 1
+    ASSERT_EQ(acrossBreak->spannerSegments().size(), 2);
+    const PedalSegment* beginSeg = toPedalSegment(acrossBreak->frontSegment());
+    const PedalSegment* endSeg = toPedalSegment(acrossBreak->backSegment());
+    EXPECT_NE(beginSeg->system(), endSeg->system());
+    EXPECT_TRUE(endSeg->text()->empty());
+    EXPECT_NEAR(endTextCenterXInSystem(endSeg), chordCenterXInSystem(lhM2Beat1), 0.01);
+
+    // Barline crossing onto LH full-measure rest aligns under RH M3 beat 1
+    ASSERT_EQ(ontoFullMeasureRest->spannerSegments().size(), 1);
+    EXPECT_NEAR(endTextCenterXInSystem(toPedalSegment(ontoFullMeasureRest->frontSegment())),
+                chordCenterXInSystem(rhM3Beat1), 0.01);
+
+    delete score;
+}
+
+TEST_F(Engraving_SpannersTests, spanners23_pedalRosetteAdjacentFallbackAndManualStar)
+{
+    MCursor c;
+    c.setTimeSig(Fraction(4, 4));
+    c.createScore(nullptr, u"test");
+    c.addPart(u"piano");
+    MasterScore* score = c.score();
+    c.move(0, Fraction(0, 1));
+    c.addTimeSig(Fraction(4, 4));
+
+    Chord* m2Beat1Chord = nullptr;
+    for (int m = 0; m < 2; ++m) {
+        c.move(0, Fraction(m * 4, 4));
+        for (int b = 0; b < 4; ++b) {
+            Chord* ch = c.addChord(60, TDuration(DurationType::V_QUARTER));
+            if (m == 1 && b == 0) {
+                m2Beat1Chord = ch;
+            }
+        }
+    }
+    Measure* m1 = score->firstMeasure();
+    Measure* m2 = m1->nextMeasure();
+    Measure* m3 = appendMeasure(score, Fraction(4, 4));
+    Measure* m4 = appendMeasure(score, Fraction(4, 4));
+    addRestAt(score, m3->tick(), 0, DurationType::V_MEASURE, m3->ticks());
+    addRestAt(score, m4->tick(), 0, DurationType::V_MEASURE, m4->ticks());
+    Measure* m5 = appendMeasure(score, Fraction(4, 4));
+    c.move(0, m5->tick());
+    c.addChord(60, TDuration(DurationType::V_QUARTER));
+    c.addChord(62, TDuration(DurationType::V_QUARTER));
+    Chord* m5Beat3Chord = c.addChord(64, TDuration(DurationType::V_QUARTER));
+    c.addChord(65, TDuration(DurationType::V_QUARTER));
+
+    addLineBreak(m1);
+
+    // Mid-measure adjacent Ped. vs HOOK_90
+    Pedal* p1 = createRosettePedal(score, Fraction(0, 4), Fraction(2, 4));
+    Pedal* p2 = createRosettePedal(score, Fraction(2, 4), Fraction(4, 4));
+    score->addSpanner(p1);
+    score->addSpanner(p2);
+
+    // NONE + STAR_SYMBOL mid-measure and end-of-score pullback
+    Pedal* xmlPedal = createRosettePedal(score, Fraction(16, 4), Fraction(18, 4), 0, false, HookType::NONE);
+    Pedal* endScorePedal = createRosettePedal(score, Fraction(19, 4), Fraction(20, 4));
+    score->addSpanner(xmlPedal);
+    score->addSpanner(endScorePedal);
+    score->doLayout();
+
+    const double sp = score->style().spatium();
+    const Segment* m1Beat3Seg = m1->findSegment(SegmentType::ChordRest, Fraction(2, 4));
+    const double m1Beat3X = m1->x() + m1Beat3Seg->x();
+
+    EXPECT_FALSE(p1->alignRosetteToEndSegment());
+    EXPECT_NEAR(endTextRightXInSystem(toPedalSegment(p1->frontSegment())), m1Beat3X - 1.25 * sp, 0.01);
+
+    p2->setBeginHookType(HookType::HOOK_90);
+    p2->setBeginText(String());
+    score->doLayout();
+    const double hookStartX = m1Beat3X + 0.5 * p2->absoluteFromSpatium(p2->lineWidth());
+    EXPECT_NEAR(endTextRightXInSystem(toPedalSegment(p1->frontSegment())), hookStartX - 0.75 * sp, 0.01);
+
+    EXPECT_TRUE(xmlPedal->alignRosetteToEndSegment());
+    EXPECT_NEAR(endTextCenterXInSystem(toPedalSegment(xmlPedal->frontSegment())),
+                chordCenterXInSystem(m5Beat3Chord), 0.01);
+
+    const Segment* m5EndBl = m5->findSegment(SegmentType::EndBarLine, m5->endTick());
+    ASSERT_TRUE(m5EndBl);
+    EXPECT_FALSE(endScorePedal->alignRosetteToEndSegment());
+    EXPECT_NEAR(endTextRightXInSystem(toPedalSegment(endScorePedal->frontSegment())),
+                m5->x() + m5EndBl->x() - 0.75 * sp, 0.01);
+
+    // Adjacent across system break & incremental layout invalidation
+    score->startCmd(TranslatableString::untranslatable("Setup system-break adjacent pedals"));
+    score->undoRemoveElement(p1);
+    score->undoRemoveElement(p2);
+    Pedal* sys1Pedal = createRosettePedal(score, Fraction(0, 4), Fraction(4, 4));
+    Pedal* sys2Pedal = createRosettePedal(score, Fraction(4, 4), Fraction(8, 4));
+    score->undoAddElement(sys1Pedal);
+    score->undoAddElement(sys2Pedal);
+    score->endCmd();
+
+    ASSERT_EQ(sys1Pedal->spannerSegments().size(), 1);
+    const Segment* m1EndBl = m1->findSegment(SegmentType::EndBarLine, m1->endTick());
+    ASSERT_TRUE(m1EndBl);
+    EXPECT_NEAR(endTextRightXInSystem(toPedalSegment(sys1Pedal->frontSegment())),
+                m1->x() + m1EndBl->x() - 0.75 * sp, 0.01);
+
+    score->startCmd(TranslatableString::untranslatable("Remove next pedal on system 2"));
+    score->undoRemoveElement(sys2Pedal);
+    score->endCmd();
+    ASSERT_EQ(sys1Pedal->spannerSegments().size(), 2);
+    EXPECT_NEAR(endTextCenterXInSystem(toPedalSegment(sys1Pedal->backSegment())),
+                chordCenterXInSystem(m2Beat1Chord), 0.01);
+
+    Pedal* sys2PedalNew = createRosettePedal(score, Fraction(4, 4), Fraction(8, 4));
+    score->startCmd(TranslatableString::untranslatable("Re-add next pedal on system 2"));
+    score->undoAddElement(sys2PedalNew);
+    score->endCmd();
+    ASSERT_EQ(sys1Pedal->spannerSegments().size(), 1);
+
+    // MMRest pullback before EndBarLine
+    score->style().set(Sid::createMultiMeasureRests, true);
+    score->doLayout();
+    ASSERT_TRUE(m3->hasMMRest());
+    EXPECT_FALSE(sys2PedalNew->alignRosetteToEndSegment());
+    const Segment* m2EndBl = m2->findSegment(SegmentType::EndBarLine, m2->endTick());
+    ASSERT_TRUE(m2EndBl);
+    EXPECT_NEAR(endTextRightXInSystem(toPedalSegment(sys2PedalNew->frontSegment())),
+                m2->x() + m2EndBl->x() - 0.75 * sp, 0.01);
+
+    // Manual STAR_SYMBOL entered on hooked pedals preserves endHookType + unbent hook and matches ROSETTE placement
+    score->style().set(Sid::createMultiMeasureRests, false);
+    score->removeSpanner(sys1Pedal);
+    score->removeSpanner(sys2PedalNew);
+    delete sys1Pedal;
+    delete sys2PedalNew;
+
+    for (HookType hook : { HookType::HOOK_90, HookType::HOOK_45 }) {
+        Pedal* manualHookStar = createRosettePedal(score, Fraction(16, 4), Fraction(18, 4), 0, true, hook);
+        score->addSpanner(manualHookStar);
+        score->doLayout();
+
+        EXPECT_EQ(manualHookStar->endHookType(), hook);
+        EXPECT_TRUE(manualHookStar->hasRosetteEnd());
+        const PedalSegment* seg = toPedalSegment(manualHookStar->frontSegment());
+        ASSERT_TRUE(seg && seg->ldata()->npoints == 3);
+        EXPECT_NEAR(endTextCenterXInSystem(seg), chordCenterXInSystem(m5Beat3Chord), 0.01);
+
+        const double gap = manualHookStar->gapBetweenTextAndLine().toMM(manualHookStar->spatium());
+        const double expectedTipX = endTextLeftXInSystem(seg) - seg->x() - gap;
+        EXPECT_NEAR(seg->ldata()->points.at(2).x(), expectedTipX, 0.01);
+        if (hook == HookType::HOOK_90) {
+            EXPECT_NEAR(seg->ldata()->points.at(1).x(), expectedTipX, 0.01);
+        } else {
+            EXPECT_GT(seg->ldata()->points.at(2).x() - seg->ldata()->points.at(1).x(), 0.0);
+        }
+
+        score->removeSpanner(manualHookStar);
+        delete manualHookStar;
+    }
+
+    // Adjacent HOOK_45 + STAR_SYMBOL follows ROSETTE pullback instead of 45-hook connection across system break
+    Pedal* nextHook45 = Factory::createPedal(score->dummy());
+    nextHook45->setBeginHookType(HookType::HOOK_45);
+    nextHook45->setEndHookType(HookType::HOOK_45);
+    nextHook45->setTick(Fraction(4, 4));
+    nextHook45->setTicks(Fraction(4, 4));
+    nextHook45->setTrack(0);
+    nextHook45->setTrack2(0);
+
+    Pedal* hook45StarSys = createRosettePedal(score, Fraction(0, 4), Fraction(4, 4), 0, true, HookType::HOOK_45);
+    score->addSpanner(hook45StarSys);
+    score->addSpanner(nextHook45);
+    score->doLayout();
+
+    EXPECT_EQ(hook45StarSys->endHookType(), HookType::HOOK_45);
+    EXPECT_FALSE(hook45StarSys->connect45HookToNext());
+    ASSERT_EQ(hook45StarSys->spannerSegments().size(), 1);
+    m1EndBl = m1->findSegment(SegmentType::EndBarLine, m1->endTick());
+    EXPECT_NEAR(endTextRightXInSystem(toPedalSegment(hook45StarSys->frontSegment())),
+                m1->x() + m1EndBl->x() - 0.75 * sp, 0.01);
 
     delete score;
 }
