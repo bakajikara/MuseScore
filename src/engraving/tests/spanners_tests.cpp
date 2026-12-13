@@ -29,6 +29,7 @@
 #include "engraving/dom/layoutbreak.h"
 #include "engraving/dom/line.h"
 #include "engraving/dom/masterscore.h"
+#include "engraving/dom/mcursor.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/note.h"
 #include "engraving/dom/part.h"
@@ -690,5 +691,126 @@ TEST_F(Engraving_SpannersTests, spanners18_pedalOverriddenStyledProperties)
 
     delete readPedal;
     delete pedal;
+    delete score;
+}
+
+namespace {
+static double endTextCenterXInSystem(const PedalSegment* seg)
+{
+    return seg->x() + seg->endText()->x() + seg->endText()->ldata()->bbox().center().x();
+}
+
+static double endTextLeftXInSystem(const PedalSegment* seg)
+{
+    return seg->x() + seg->endText()->x() + seg->endText()->ldata()->bbox().left();
+}
+
+static double endTextRightXInSystem(const PedalSegment* seg)
+{
+    return seg->x() + seg->endText()->x() + seg->endText()->ldata()->bbox().right();
+}
+} // namespace
+
+TEST_F(Engraving_SpannersTests, spanners19_pedalEndTextWithHooksAndPrinting)
+{
+    MCursor c;
+    c.setTimeSig(Fraction(4, 4));
+    c.createScore(nullptr, u"test");
+    c.addPart(u"piano");
+    c.move(0, Fraction(0, 1));
+    c.addTimeSig(Fraction(4, 4));
+    for (int i = 0; i < 4; ++i) {
+        c.addChord(60 + i * 2, TDuration(DurationType::V_QUARTER));
+    }
+
+    MasterScore* score = c.score();
+
+    // End hooks with endText must not bend backwards and must stop GAP_BETWEEN_TEXT_AND_LINE before endText
+    for (HookType endHook : { HookType::HOOK_90, HookType::HOOK_45 }) {
+        Pedal* pedal = Factory::createPedal(score->dummy());
+        pedal->setLineVisible(true);
+        pedal->setEndHookType(endHook);
+        pedal->setBeginText(Pedal::PEDAL_SYMBOL);
+        pedal->setEndText(u"end");
+        pedal->setTick(Fraction(0, 4));
+        pedal->setTicks(Fraction(3, 4));
+        pedal->setTrack(0);
+        pedal->setTrack2(0);
+        score->addSpanner(pedal);
+        score->doLayout();
+
+        const PedalSegment* seg = toPedalSegment(pedal->frontSegment());
+        ASSERT_TRUE(seg);
+        EXPECT_NEAR(endTextRightXInSystem(seg), seg->x() + seg->pos2().x(), 0.01);
+        ASSERT_EQ(seg->ldata()->npoints, 3);
+
+        const double lineTextGap = pedal->gapBetweenTextAndLine().toMM(pedal->spatium());
+        const double expectedTipX = endTextLeftXInSystem(seg) - seg->x() - lineTextGap;
+        const PointF& hookTip = seg->ldata()->points.at(2);
+        const PointF& hookCorner = seg->ldata()->points.at(1);
+        EXPECT_NEAR(hookTip.x(), expectedTipX, 0.01);
+        if (endHook == HookType::HOOK_90) {
+            EXPECT_NEAR(hookCorner.x(), expectedTipX, 0.01);
+        } else {
+            EXPECT_GT(hookTip.x() - hookCorner.x(), 0.0);
+        }
+
+        score->removeSpanner(pedal);
+        delete pedal;
+    }
+
+    // Filled arrow with endText stops GAP_BETWEEN_TEXT_AND_LINE before endText without overlapping it
+    {
+        Pedal* pedal = Factory::createPedal(score->dummy());
+        pedal->setLineVisible(true);
+        pedal->setEndHookType(HookType::ARROW_FILLED);
+        pedal->setBeginText(Pedal::PEDAL_SYMBOL);
+        pedal->setEndText(u"end");
+        pedal->setTick(Fraction(0, 4));
+        pedal->setTicks(Fraction(3, 4));
+        pedal->setTrack(0);
+        pedal->setTrack2(0);
+        score->addSpanner(pedal);
+        score->doLayout();
+
+        const PedalSegment* seg = toPedalSegment(pedal->frontSegment());
+        ASSERT_TRUE(seg);
+        ASSERT_EQ(seg->ldata()->npoints, 2);
+        const double lineTextGap = pedal->gapBetweenTextAndLine().toMM(pedal->spatium());
+        const double expectedTipX = endTextLeftXInSystem(seg) - seg->x() - lineTextGap;
+        EXPECT_NEAR(seg->ldata()->endArrow.boundingRect().right(), expectedTipX, 0.01);
+        EXPECT_LE(seg->ldata()->endArrow.boundingRect().left(), seg->ldata()->points.at(1).x() + 1.0);
+
+        score->removeSpanner(pedal);
+        delete pedal;
+    }
+
+    // Printing mode with lineVisible=false keeps the exact same endText position as editor mode
+    {
+        Pedal* pedal = Factory::createPedal(score->dummy());
+        pedal->setLineVisible(false);
+        pedal->setEndHookType(HookType::ROSETTE);
+        pedal->setBeginText(Pedal::PEDAL_SYMBOL);
+        pedal->setEndText(Pedal::STAR_SYMBOL);
+        pedal->setTick(Fraction(0, 4));
+        pedal->setTicks(Fraction(3, 4));
+        pedal->setTrack(0);
+        pedal->setTrack2(0);
+        score->addSpanner(pedal);
+
+        score->setPrinting(false);
+        score->doLayout();
+        const double editorCenterX = endTextCenterXInSystem(toPedalSegment(pedal->frontSegment()));
+
+        score->setPrinting(true);
+        score->doLayout();
+        const double printingCenterX = endTextCenterXInSystem(toPedalSegment(pedal->frontSegment()));
+        EXPECT_NEAR(printingCenterX, editorCenterX, 0.01);
+
+        score->setPrinting(false);
+        score->removeSpanner(pedal);
+        delete pedal;
+    }
+
     delete score;
 }
