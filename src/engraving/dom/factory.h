@@ -131,6 +131,9 @@ public:
     static LyricsLine* createLyricsLine(DummyParentOr<Lyrics> parent, bool isAccessibleEnabled = true);
     static LyricsLine* copyLyricsLine(const LyricsLine& src);
 
+    static LyricsSlur* createLyricsSlur(DummyParent* parent, bool isAccessibleEnabled = true);
+    static LyricsSlur* copyLyricsSlur(const LyricsSlur& src);
+
     static Measure* createMeasure(Score* parent, bool isAccessibleEnabled = true);
     static Measure* copyMeasure(const Measure& src);
 

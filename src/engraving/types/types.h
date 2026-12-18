@@ -226,6 +226,9 @@ enum class ElementType : unsigned char {
 
     STAVE_SHARING_CHANGE,
 
+    LYRICS_SLUR,
+    LYRICS_SLUR_SEGMENT,
+
     ROOT_ITEM,
     DUMMY,
 
@@ -282,6 +285,8 @@ constexpr bool autoplaceAppliesToType(ElementType type)
     case ElementType::LYRICSLINE_SEGMENT:
     case ElementType::PARTIAL_LYRICSLINE:
     case ElementType::PARTIAL_LYRICSLINE_SEGMENT:
+    case ElementType::LYRICS_SLUR:
+    case ElementType::LYRICS_SLUR_SEGMENT:
     case ElementType::GLISSANDO:
     case ElementType::GLISSANDO_SEGMENT:
     case ElementType::NOTELINE:

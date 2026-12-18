@@ -171,7 +171,7 @@ class Spanner : public EngravingItem
     OBJECT_ALLOCATOR(engraving, Spanner)
 public:
     enum class Anchor : unsigned char {
-        SEGMENT, MEASURE, CHORDREST, NOTE
+        SEGMENT, MEASURE, CHORDREST, NOTE, LYRICS
     };
 
     ~Spanner() override;

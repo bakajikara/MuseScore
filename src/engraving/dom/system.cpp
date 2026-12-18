@@ -39,6 +39,7 @@
 #include "bracketitem.h"
 #include "chordrest.h"
 #include "factory.h"
+#include "lyrics.h"
 #include "measure.h"
 #include "mscore.h"
 #include "page.h"
@@ -570,6 +571,7 @@ void System::add(EngravingItem* el)
     case ElementType::PEDAL_SEGMENT:
     case ElementType::LYRICSLINE_SEGMENT:
     case ElementType::PARTIAL_LYRICSLINE_SEGMENT:
+    case ElementType::LYRICS_SLUR_SEGMENT:
     case ElementType::GLISSANDO_SEGMENT:
     case ElementType::NOTELINE_SEGMENT:
     case ElementType::LET_RING_SEGMENT:
@@ -660,6 +662,7 @@ void System::remove(EngravingItem* el)
     case ElementType::PEDAL_SEGMENT:
     case ElementType::LYRICSLINE_SEGMENT:
     case ElementType::PARTIAL_LYRICSLINE_SEGMENT:
+    case ElementType::LYRICS_SLUR_SEGMENT:
     case ElementType::GRADUAL_TEMPO_CHANGE_SEGMENT:
     case ElementType::GLISSANDO_SEGMENT:
     case ElementType::NOTELINE_SEGMENT:
@@ -824,7 +827,8 @@ void System::scanElements(std::function<void(EngravingItem*)> func)
         }
         bool v = true;
         Spanner* spanner = ss->spanner();
-        if (spanner->anchor() == Spanner::Anchor::SEGMENT || spanner->anchor() == Spanner::Anchor::CHORDREST) {
+        if (spanner->anchor() == Spanner::Anchor::SEGMENT || spanner->anchor() == Spanner::Anchor::CHORDREST
+            || spanner->anchor() == Spanner::Anchor::LYRICS) {
             EngravingItem* se = spanner->startElement();
             EngravingItem* ee = spanner->endElement();
             bool v1 = true;
@@ -832,12 +836,18 @@ void System::scanElements(std::function<void(EngravingItem*)> func)
                 ChordRest* cr = toChordRest(se);
                 Measure* m    = cr->measure();
                 v1            = m->visible(cr->staffIdx());
+            } else if (se && se->isLyrics()) {
+                Measure* m    = toLyrics(se)->measure();
+                v1            = m ? m->visible(se->staffIdx()) : true;
             }
             bool v2 = true;
             if (!v1 && ee && ee->isChordRest()) {
                 ChordRest* cr = toChordRest(ee);
                 Measure* m    = cr->measure();
                 v2            = m->visible(cr->staffIdx());
+            } else if (!v1 && ee && ee->isLyrics()) {
+                Measure* m    = toLyrics(ee)->measure();
+                v2            = m ? m->visible(ee->staffIdx()) : true;
             }
             v = v1 || v2;       // hide spanner if both chords are hidden
         }

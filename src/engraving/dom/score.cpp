@@ -1173,6 +1173,7 @@ void Score::addElement(EngravingItem* element)
     case ElementType::HARMONIC_MARK:
     case ElementType::PICK_SCRAPE:
     case ElementType::PARTIAL_LYRICSLINE:
+    case ElementType::LYRICS_SLUR:
     {
         Spanner* spanner = toSpanner(element);
         addSpanner(spanner);
@@ -1364,6 +1365,7 @@ void Score::removeElement(EngravingItem* element)
     case ElementType::GRADUAL_TEMPO_CHANGE:
     case ElementType::PALM_MUTE:
     case ElementType::PARTIAL_LYRICSLINE:
+    case ElementType::LYRICS_SLUR:
     case ElementType::WHAMMY_BAR:
     case ElementType::RASGUEADO:
     case ElementType::HARMONIC_MARK:

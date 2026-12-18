@@ -68,6 +68,7 @@
 #include "layoutbreak.h"
 #include "letring.h"
 #include "lyrics.h"
+#include "lyricsslur.h"
 #include "marker.h"
 #include "measure.h"
 #include "measurenumber.h"
@@ -274,6 +275,7 @@ EngravingItem* Factory::doCreateItem(ElementType type, DummyParentOr<EngravingIt
     case ElementType::LAISSEZ_VIB:       return new LaissezVib(parentOfTypeOrDummy<Note>(parentItem, dummy));
     case ElementType::PARTIAL_TIE:       return new PartialTie(parentOfTypeOrDummy<Note>(parentItem, dummy));
     case ElementType::PARTIAL_LYRICSLINE: return new PartialLyricsLine(dummy);
+    case ElementType::LYRICS_SLUR:       return new LyricsSlur(dummy);
     case ElementType::PARENTHESIS:       return new Parenthesis(parent);
     case ElementType::JIANPU_DURATION_LINE: return new JianpuDurationLine(parentOfTypeOrDummy<ChordRest>(parentItem, dummy));
     case ElementType::JIANPU_OCTAVE_DOT: return new JianpuOctaveDot(parentOfTypeOrDummy<Note>(parentItem, dummy));
@@ -287,6 +289,7 @@ EngravingItem* Factory::doCreateItem(ElementType type, DummyParentOr<EngravingIt
     case ElementType::GUITAR_BEND_HOLD_SEGMENT:
     case ElementType::GUITAR_BEND_TEXT:
     case ElementType::SLUR_SEGMENT:
+    case ElementType::LYRICS_SLUR_SEGMENT:
     case ElementType::TIE_SEGMENT:
     case ElementType::LAISSEZ_VIB_SEGMENT:
     case ElementType::PARTIAL_TIE_SEGMENT:
@@ -476,6 +479,9 @@ COPY_ITEM_IMPL(Lyrics)
 
 CREATE_ITEM_IMPL(LyricsLine, DummyParentOr<Lyrics>)
 COPY_ITEM_IMPL(LyricsLine)
+
+CREATE_ITEM_IMPL(LyricsSlur, DummyParent*)
+COPY_ITEM_IMPL(LyricsSlur)
 
 CREATE_ITEM_IMPL(Measure, Score*)
 COPY_ITEM_IMPL(Measure)

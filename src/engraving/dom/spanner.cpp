@@ -634,7 +634,14 @@ void Spanner::insertTimeUnmanaged(const Fraction& fromTick, const Fraction& len)
 
 static bool isVisibleCR(EngravingItem* e)
 {
-    if (!e || !e->isChordRest()) {
+    if (!e) {
+        return true;  // assume visible
+    }
+    if (e->isLyrics()) {
+        Lyrics* lyr = toLyrics(e);
+        return lyr->measure() ? lyr->measure()->visible(lyr->staffIdx()) : true;
+    }
+    if (!e->isChordRest()) {
         return true;  // assume visible
     }
     ChordRest* cr = toChordRest(e);
@@ -818,6 +825,7 @@ void Spanner::doComputeStartElement()
         m_startElement = startCR();
         break;
     case Anchor::NOTE:
+    case Anchor::LYRICS:
         break;
     }
 }
@@ -874,6 +882,7 @@ void Spanner::doComputeEndElement()
         break;
 
     case Anchor::NOTE:
+    case Anchor::LYRICS:
         break;
     case Anchor::CHORDREST:
         m_endElement = endCR();
@@ -885,6 +894,7 @@ bool Spanner::canBeCrossStaff() const
 {
     switch (type()) {
     case ElementType::SLUR:
+    case ElementType::LYRICS_SLUR:
     case ElementType::TIE:
     case ElementType::ARPEGGIO:
     case ElementType::CHORD_BRACKET:
@@ -1324,6 +1334,8 @@ void Spanner::setStartElement(EngravingItem* e)
 #ifndef NDEBUG
     if (anchor() == Anchor::NOTE) {
         assert(!e || e->isNote());
+    } else if (anchor() == Anchor::LYRICS) {
+        assert(!e || e->isLyrics());
     }
 #endif
     m_startElement = e;
@@ -1338,6 +1350,8 @@ void Spanner::setEndElement(EngravingItem* e)
 #ifndef NDEBUG
     if (anchor() == Anchor::NOTE) {
         assert(!e || e->isNote());
+    } else if (anchor() == Anchor::LYRICS) {
+        assert(!e || e->isLyrics());
     }
 #endif
     m_endElement = e;
@@ -1684,6 +1698,7 @@ String SpannerSegment::formatBarsAndBeats() const
     if (endSegment->tick() > Fraction(0, 1)
         && endSegment->tick() != score()->lastSegment()->prev1MM(SegmentType::ChordRest)->tick()
         && spanner->type() != ElementType::SLUR
+        && spanner->type() != ElementType::LYRICS_SLUR
         && spanner->type() != ElementType::HAMMER_ON_PULL_OFF
         && spanner->type() != ElementType::TIE) {
         endSegment = endSegment->prev1MM(SegmentType::ChordRest);

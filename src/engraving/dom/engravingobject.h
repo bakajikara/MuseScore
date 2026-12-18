@@ -113,6 +113,8 @@ class LineSegment;
 class Lyrics;
 class LyricsLine;
 class LyricsLineSegment;
+class LyricsSlur;
+class LyricsSlurSegment;
 class MMRest;
 class MMRestRange;
 class Marker;
@@ -541,14 +543,16 @@ public:
     CONVERT(TappingHalfSlur, TAPPING_HALF_SLUR)
     CONVERT(TappingHalfSlurSegment, TAPPING_HALF_SLUR_SEGMENT)
     CONVERT(JianpuOctaveDot, JIANPU_OCTAVE_DOT)
+    CONVERT(LyricsSlur, LYRICS_SLUR)
+    CONVERT(LyricsSlurSegment, LYRICS_SLUR_SEGMENT)
 #undef CONVERT
 
     virtual bool isEngravingItem() const { return false; }   // overridden in element.h
     bool isRestFamily() const { return isRest() || isMMRest() || isMeasureRepeat(); }
     bool isChordRest() const { return isRestFamily() || isChord(); }
     bool isDurationElement() const { return isChordRest() || isTuplet(); }
-    bool isSlurTie() const { return isSlur() || isTie(); }
-    bool isSlurTieSegment() const { return isSlurSegment() || isTieSegment(); }
+    bool isSlurTie() const { return isSlur() || isTie() || isLyricsSlur(); }
+    bool isSlurTieSegment() const { return isSlurSegment() || isTieSegment() || isLyricsSlurSegment(); }
     bool isSLineSegment() const;
     bool isBox() const { return isVBox() || isHBox() || isTBox() || isFBox(); }
     bool isVBoxBase() const { return isVBox() || isTBox() || isFBox(); }
@@ -608,7 +612,7 @@ public:
 
     bool isSpannerSegment() const
     {
-        return isLineSegment() || isTextLineBaseSegment() || isSlurSegment() || isTieSegment();
+        return isLineSegment() || isTextLineBaseSegment() || isSlurSegment() || isTieSegment() || isLyricsSlurSegment();
     }
 
     bool isBSymbol() const { return isImage() || isSymbol(); }
@@ -643,7 +647,7 @@ public:
 
     bool isSpanner() const
     {
-        return isSlur() || isTie() || isLyricsLine() || isSLine();
+        return isSlur() || isTie() || isLyricsLine() || isLyricsSlur() || isSLine();
     }
 
     bool isStaffTextBase() const
@@ -880,6 +884,8 @@ CONVERT(LaissezVib)
 CONVERT(PartialTie)
 CONVERT(PartialLyricsLine)
 CONVERT(PartialLyricsLineSegment)
+CONVERT(LyricsSlur)
+CONVERT(LyricsSlurSegment)
 CONVERT(Parenthesis)
 CONVERT(ShadowNote)
 CONVERT(HammerOnPullOff)

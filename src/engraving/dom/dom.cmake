@@ -182,6 +182,8 @@ set(DOM_SRC
     ${CMAKE_CURRENT_LIST_DIR}/lyrics.cpp
     ${CMAKE_CURRENT_LIST_DIR}/lyrics.h
     ${CMAKE_CURRENT_LIST_DIR}/lyricsline.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/lyricsslur.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/lyricsslur.h
     ${CMAKE_CURRENT_LIST_DIR}/marker.cpp
     ${CMAKE_CURRENT_LIST_DIR}/marker.h
     ${CMAKE_CURRENT_LIST_DIR}/masterscore.cpp

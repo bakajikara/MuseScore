@@ -155,6 +155,8 @@ bool SelectionFilter::canSelect(const EngravingItem* e) const
     case ElementType::LYRICSLINE_SEGMENT:
     case ElementType::PARTIAL_LYRICSLINE:
     case ElementType::PARTIAL_LYRICSLINE_SEGMENT:
+    case ElementType::LYRICS_SLUR:
+    case ElementType::LYRICS_SLUR_SEGMENT:
         return isFiltered(ElementsSelectionFilterTypes::LYRICS);
     case ElementType::FINGERING:
         return isFiltered(ElementsSelectionFilterTypes::FINGERING);

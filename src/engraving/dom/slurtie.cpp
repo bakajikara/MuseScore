@@ -344,7 +344,7 @@ void SlurTieSegment::undoChangeProperty(Pid pid, const PropertyValue& val, Prope
 
 static bool resolveMask(const SlurTieSegment* segment, Pid maskPid, Sid slurSid, Sid tieSid)
 {
-    if (segment->isTappingHalfSlurSegment()) {
+    if (segment->isTappingHalfSlurSegment() || segment->isLyricsSlurSegment()) {
         return false;
     }
 
