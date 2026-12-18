@@ -291,6 +291,7 @@ void NotationCommandController::init()
     registerCommand<ToggleMmrestCommand>(&Controller::toggleMmrest);
     registerCommand<ToggleHideEmptyStavesCommand>(&Controller::toggleHideEmptyStaves);
     registerCommand<MirrorNoteheadCommand>(&Controller::mirrorNotehead);
+    registerCommand<SwapVoiceColumnsCommand>(&Controller::swapVoiceColumns);
     registerCommand<SetVisibleCommand>(&Controller::setVisible);
     registerCommand<ToggleAutoplaceCommand>(&Controller::toggleAutoplace);
 
@@ -2913,6 +2914,18 @@ muse::Ret NotationCommandController::mirrorNotehead()
     }
 
     interaction->mirrorNotes();
+    return muse::make_ok();
+}
+
+muse::Ret NotationCommandController::swapVoiceColumns()
+{
+    TRACEFUNC;
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->swapVoiceColumns();
     return muse::make_ok();
 }
 

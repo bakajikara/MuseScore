@@ -3923,6 +3923,13 @@ struct MirrorNoteheadCommand {
     cprop_decl availabilities = Availability::All;
 };
 
+struct SwapVoiceColumnsCommand {
+    cprop_decl id = Command("command://notation/swap-voice-columns");
+    cprop_decl title = MnemonicString("action", "Swap voice column order");
+    cprop_decl description = TranslatableString("action", "Swap horizontal column order of colliding voices");
+    cprop_decl availabilities = Availability::All;
+};
+
 struct SetVisibleCommand {
     cprop_decl id = Command("command://notation/set-visible");
     cprop_decl title = MnemonicString("action", "Set visibility");

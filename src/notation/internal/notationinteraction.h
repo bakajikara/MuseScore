@@ -228,6 +228,7 @@ public:
     void flipSelection() override;
     void flipSelectionHorizontally() override;
     void mirrorNotes() override;
+    void swapVoiceColumns() override;
     void toggleTieForSelection() override;
     void addLaissezVibToSelection() override;
     void addSlurToSelection() override;

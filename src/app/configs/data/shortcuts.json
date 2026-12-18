@@ -179,6 +179,7 @@
         {"command": "command://notation/view/zoom-out",  "sequences": ["Ctrl+-","Ctrl+Shift+-"]},
         {"command": "command://notation/view/zoom-to-100",  "sequences": ["Ctrl+0"]},
         {"command": "command://notation/mirror-notehead",  "sequences": ["Shift+X"]},
+        {"command": "command://notation/swap-voice-columns",  "sequences": ["Alt+Shift+X"]},
         {"command": "command://notation/change-duration/double",  "sequences": ["W"]},
         {"command": "command://notation/change-duration/halve",  "sequences": ["Q"]},
         {"command": "command://notation/change-duration/double-dotted",  "sequences": ["Shift+W"]},

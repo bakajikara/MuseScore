@@ -510,6 +510,7 @@ static const std::vector<CommandInfo>& s_commandInfos()
         makeCommandInfo<ToggleMmrestCommand>(),
         makeCommandInfo<ToggleHideEmptyStavesCommand>(),
         makeCommandInfo<MirrorNoteheadCommand>(),
+        makeCommandInfo<SwapVoiceColumnsCommand>(),
 
         // clef commands
         makeCommandInfo<AddClefCommand>(),

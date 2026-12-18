@@ -41,6 +41,8 @@ public:
     static void removeChordParentheses(Chord* chord, std::vector<Note*> notes, bool addToLinked = true, bool generated = false);
     static void toggleArticulation(Score* score, SymId attr);
     static bool toggleArticulation(Score* score, EngravingItem* el, Articulation* a);
+    static bool canSwapVoiceColumns(const std::vector<EngravingItem*>& elements);
+    static bool swapVoiceColumns(Score* score);
 
 private:
 

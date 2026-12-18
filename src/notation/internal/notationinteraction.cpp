@@ -5374,6 +5374,19 @@ void NotationInteraction::mirrorNotes()
     notifyAboutNotationChanged();
 }
 
+void NotationInteraction::swapVoiceColumns()
+{
+    if (selection()->isNone()) {
+        return;
+    }
+
+    transaction(TranslatableString("undoableAction", "Swap voice columns"), [&](auto&) {
+        EditChord::swapVoiceColumns(score());
+    });
+
+    notifyAboutNotationChanged();
+}
+
 void NotationInteraction::toggleTieForSelection()
 {
     // Calls `startEdit` internally

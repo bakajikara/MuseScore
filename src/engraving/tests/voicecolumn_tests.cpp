@@ -35,6 +35,7 @@
 #include "engraving/dom/slur.h"
 #include "engraving/dom/stem.h"
 #include "engraving/dom/tie.h"
+#include "engraving/editing/editchord.h"
 #include "engraving/editing/noteinput.h"
 #include "engraving/editing/transaction/transaction.h"
 
@@ -383,4 +384,51 @@ TEST_F(Engraving_VoiceColumnTests, MscxRoundTripAndDefaultOmission)
         c1->reset();
     });
     EXPECT_EQ(c1->voiceColumnIndex(), Chord::VOICE_COLUMN_AUTO);
+}
+
+TEST_F(Engraving_VoiceColumnTests, SwapVoiceColumnsActionAndSingleUndo)
+{
+    auto score = createSingleStaffScore();
+    Measure* m = score->firstMeasure();
+    ASSERT_NE(m, nullptr);
+
+    Chord* c1 = addChord(score.get(), m, m->tick(), 0, { 67 }, Fraction(1, 4));
+    Chord* c2 = addChord(score.get(), m, m->tick(), 1, { 65 }, Fraction(1, 4));
+    ASSERT_NE(c1, nullptr);
+    ASSERT_NE(c2, nullptr);
+    score->doLayout();
+
+    // Selecting only a note in voice 1 should detect the colliding voice 2 chord on the same segment/staff
+    score->select(c1->upNote());
+    EXPECT_TRUE(EditChord::canSwapVoiceColumns(score->selection().elements()));
+
+    // First swap inside a single transaction flips Auto (c1 left, c2 right) to (c2 col 0, c1 col 1)
+    score->transactionManager()->transaction(muse::TranslatableString::untranslatable("Swap voice columns"), [&](Transaction&) {
+        EXPECT_TRUE(EditChord::swapVoiceColumns(score.get()));
+    });
+    score->doLayout();
+    EXPECT_EQ(c2->voiceColumnIndex(), 0);
+    EXPECT_EQ(c1->voiceColumnIndex(), 1);
+    EXPECT_NEAR(c2->pos().x(), 0.0, 0.01);
+    EXPECT_GT(c1->pos().x(), c2->pos().x());
+
+    // Second swap toggles back to (c1 col 0, c2 col 1)
+    score->transactionManager()->transaction(muse::TranslatableString::untranslatable("Swap voice columns"), [&](Transaction&) {
+        EXPECT_TRUE(EditChord::swapVoiceColumns(score.get()));
+    });
+    score->doLayout();
+    EXPECT_EQ(c1->voiceColumnIndex(), 0);
+    EXPECT_EQ(c2->voiceColumnIndex(), 1);
+
+    // Single undo reverts both chords of the second swap back to (c2=0, c1=1)
+    score->undoRedo(/* undo */ true, nullptr);
+    score->doLayout();
+    EXPECT_EQ(c2->voiceColumnIndex(), 0);
+    EXPECT_EQ(c1->voiceColumnIndex(), 1);
+
+    // Second undo reverts both chords of the first swap back to Auto (-1)
+    score->undoRedo(/* undo */ true, nullptr);
+    score->doLayout();
+    EXPECT_EQ(c1->voiceColumnIndex(), Chord::VOICE_COLUMN_AUTO);
+    EXPECT_EQ(c2->voiceColumnIndex(), Chord::VOICE_COLUMN_AUTO);
 }

@@ -157,6 +157,7 @@ public:
     MOCK_METHOD(void, flipSelection, (), (override));
     MOCK_METHOD(void, flipSelectionHorizontally, (), (override));
     MOCK_METHOD(void, mirrorNotes, (), (override));
+    MOCK_METHOD(void, swapVoiceColumns, (), (override));
     MOCK_METHOD(void, toggleTieForSelection, (), (override));
     MOCK_METHOD(void, addLaissezVibToSelection, (), (override));
     MOCK_METHOD(void, addSlurToSelection, (), (override));

@@ -27,9 +27,13 @@
 #include "../dom/chord.h"
 #include "../dom/chordrest.h"
 #include "../dom/factory.h"
+#include "../dom/hook.h"
 #include "../dom/note.h"
+#include "../dom/part.h"
 #include "../dom/score.h"
 #include "../dom/segment.h"
+#include "../dom/staff.h"
+#include "../dom/stem.h"
 #include "../dom/tapping.h"
 #include "../dom/tremolotwochord.h"
 #include "../dom/utils.h"
@@ -115,6 +119,233 @@ bool EditChord::toggleArticulation(Score* score, EngravingItem* el, Articulation
         delete articCopy;
     }
     return true;
+}
+
+static Chord* selectedChordForVoiceColumn(EngravingItem* el)
+{
+    if (!el) {
+        return nullptr;
+    }
+
+    Chord* chord = nullptr;
+    if (el->isChord()) {
+        chord = toChord(el);
+    } else if (el->isNote()) {
+        chord = toNote(el)->chord();
+    } else if (el->isStem()) {
+        chord = toStem(el)->chord();
+    } else if (el->isHook()) {
+        chord = toHook(el)->chord();
+    }
+
+    if (!chord || chord->isGrace() || !chord->segment()) {
+        return nullptr;
+    }
+    return chord;
+}
+
+static std::vector<Chord*> collectSegmentStaffChords(Segment* segment, staff_idx_t staffIdx)
+{
+    std::vector<Chord*> result;
+    if (!segment) {
+        return result;
+    }
+
+    const Staff* staff = segment->score()->staff(staffIdx);
+    const track_idx_t startTrack = staffIdx * VOICES;
+    const track_idx_t endTrack = startTrack + VOICES;
+    const Part* part = staff ? staff->part() : nullptr;
+    const TrackRange range = part ? part->trackRange() : TrackRange { startTrack, endTrack };
+
+    for (track_idx_t track = range.startTrack; track < range.endTrack; ++track) {
+        EngravingItem* item = segment->element(track);
+        if (item && item->isChord()) {
+            Chord* chord = toChord(item);
+            if (!chord->isGrace() && chord->vStaffIdx() == staffIdx) {
+                result.push_back(chord);
+            }
+        }
+    }
+    return result;
+}
+
+bool EditChord::canSwapVoiceColumns(const std::vector<EngravingItem*>& elements)
+{
+    std::set<std::pair<Segment*, staff_idx_t>> checked;
+    for (EngravingItem* el : elements) {
+        Chord* chord = selectedChordForVoiceColumn(el);
+        if (!chord) {
+            continue;
+        }
+        const auto key = std::make_pair(chord->segment(), chord->vStaffIdx());
+        if (!checked.insert(key).second) {
+            continue;
+        }
+        if (collectSegmentStaffChords(key.first, key.second).size() >= 2) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool EditChord::swapVoiceColumns(Score* score)
+{
+    if (!score) {
+        return false;
+    }
+
+    // Group selected non-grace chords by (segment, vStaffIdx)
+    std::map<std::pair<Segment*, staff_idx_t>, std::set<Chord*>> selectedByGroup;
+    for (EngravingItem* el : score->selection().elements()) {
+        Chord* chord = selectedChordForVoiceColumn(el);
+        if (!chord) {
+            continue;
+        }
+        selectedByGroup[{ chord->segment(), chord->vStaffIdx() }].insert(chord);
+    }
+
+    bool changed = false;
+    for (const auto& [key, selectedChords] : selectedByGroup) {
+        Segment* segment = key.first;
+        const staff_idx_t staffIdx = key.second;
+        std::vector<Chord*> chords = collectSegmentStaffChords(segment, staffIdx);
+        if (chords.size() < 2) {
+            continue;
+        }
+
+        const bool hasExplicit = std::any_of(chords.begin(), chords.end(), [](const Chord* c) {
+            return c->voiceColumnIndex() != Chord::VOICE_COLUMN_AUTO;
+        });
+
+        // Build current left-to-right column grouping
+        std::vector<std::vector<Chord*>> cols;
+        if (hasExplicit) {
+            std::map<int, std::vector<Chord*>> colMap;
+            std::vector<Chord*> autoChords;
+            for (Chord* c : chords) {
+                if (c->voiceColumnIndex() >= 0) {
+                    colMap[c->voiceColumnIndex()].push_back(c);
+                } else {
+                    autoChords.push_back(c);
+                }
+            }
+            for (Chord* c : autoChords) {
+                int targetCol = 0;
+                auto it0 = colMap.find(0);
+                if (it0 != colMap.end()) {
+                    bool collides = false;
+                    for (const Chord* existing : it0->second) {
+                        if (c->up() != existing->up()) {
+                            const Chord* upC = c->up() ? c : existing;
+                            const Chord* downC = c->up() ? existing : c;
+                            if (!upC->notes().empty() && !downC->notes().empty()
+                                && downC->upNote()->stringOrLine() - upC->downNote()->stringOrLine() <= 1) {
+                                collides = true;
+                                break;
+                            }
+                        } else if (!Chord::combineVoice(c, existing) && !c->notes().empty() && !existing->notes().empty()
+                                   && c->upNote()->stringOrLine() <= existing->downNote()->stringOrLine() + 1
+                                   && existing->upNote()->stringOrLine() <= c->downNote()->stringOrLine() + 1) {
+                            collides = true;
+                            break;
+                        }
+                    }
+                    if (collides) {
+                        targetCol = 1;
+                        while (colMap.count(targetCol)) {
+                            ++targetCol;
+                        }
+                    }
+                }
+                colMap[targetCol].push_back(c);
+            }
+            for (auto& [idx, group] : colMap) {
+                cols.push_back(std::move(group));
+            }
+        } else {
+            // Sort by current visual X position and group chords sharing the same X
+            const double sp = score->staff(staffIdx)->spatium(segment->tick());
+            const double xTolerance = 0.05 * sp;
+            std::sort(chords.begin(), chords.end(), [](const Chord* a, const Chord* b) {
+                if (!muse::RealIsEqual(a->pos().x(), b->pos().x())) {
+                    return a->pos().x() < b->pos().x();
+                }
+                return a->track() < b->track();
+            });
+            for (Chord* c : chords) {
+                if (cols.empty() || std::abs(c->pos().x() - cols.back().front()->pos().x()) > xTolerance) {
+                    cols.push_back({ c });
+                } else {
+                    cols.back().push_back(c);
+                }
+            }
+        }
+
+        // Compute the swapped column order
+        if (cols.size() == 1) {
+            // Split stacked/shared chords (e.g. shared unison) into two columns
+            std::vector<Chord*> groupA;
+            std::vector<Chord*> groupB;
+            for (Chord* c : cols.front()) {
+                if (c->up()) {
+                    groupA.push_back(c);
+                } else {
+                    groupB.push_back(c);
+                }
+            }
+            if (groupA.empty() || groupB.empty()) {
+                groupA.clear();
+                groupB.clear();
+                for (Chord* c : cols.front()) {
+                    if (selectedChords.count(c)) {
+                        groupA.push_back(c);
+                    } else {
+                        groupB.push_back(c);
+                    }
+                }
+            }
+            if (groupA.empty() || groupB.empty()) {
+                groupA.clear();
+                groupB.clear();
+                groupA.push_back(cols.front().front());
+                groupB.insert(groupB.end(), cols.front().begin() + 1, cols.front().end());
+            }
+            cols = { std::move(groupA), std::move(groupB) };
+        } else if (cols.size() == 2) {
+            std::swap(cols[0], cols[1]);
+        } else {
+            std::vector<size_t> selectedColIndices;
+            for (size_t i = 0; i < cols.size(); ++i) {
+                for (Chord* c : cols[i]) {
+                    if (selectedChords.count(c)) {
+                        selectedColIndices.push_back(i);
+                        break;
+                    }
+                }
+            }
+
+            if (selectedColIndices.size() == 1) {
+                const size_t idx = selectedColIndices.front();
+                const size_t neighbor = (idx + 1 < cols.size()) ? (idx + 1) : (idx - 1);
+                std::swap(cols[idx], cols[neighbor]);
+            } else if (selectedColIndices.size() == cols.size()) {
+                std::reverse(cols.begin(), cols.end());
+            } else if (selectedColIndices.size() >= 2) {
+                for (size_t l = 0, r = selectedColIndices.size() - 1; l < r; ++l, --r) {
+                    std::swap(cols[selectedColIndices[l]], cols[selectedColIndices[r]]);
+                }
+            }
+        }
+
+        for (size_t colIdx = 0; colIdx < cols.size(); ++colIdx) {
+            for (Chord* chord : cols[colIdx]) {
+                chord->undoChangeProperty(Pid::VOICE_COLUMN_INDEX, static_cast<int>(colIdx));
+                changed = true;
+            }
+        }
+    }
+
+    return changed;
 }
 
 void EditChord::removeChordParentheses(Chord* chord, std::vector<Note*> notes, bool addToLinked, bool generated)

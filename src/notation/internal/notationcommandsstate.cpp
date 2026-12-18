@@ -70,6 +70,7 @@ static const std::vector<Command> HAS_SELECTION_REQUIRED_COMMANDS = {
     ToggleSnapToPrevCommand::id,
     ToggleSnapToNextCommand::id,
     MirrorNoteheadCommand::id,
+    SwapVoiceColumnsCommand::id,
     CrossStaffMoveCommand::id,
     CrossStaffMoveUpCommand::id,
     CrossStaffMoveDownCommand::id,

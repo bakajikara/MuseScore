@@ -211,6 +211,7 @@ public:
     virtual void flipSelection() = 0;
     virtual void flipSelectionHorizontally() = 0;
     virtual void mirrorNotes() = 0;
+    virtual void swapVoiceColumns() = 0;
     virtual void toggleTieForSelection() = 0;
     virtual void addLaissezVibToSelection() = 0;
     virtual void addSlurToSelection() = 0;

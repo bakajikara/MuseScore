@@ -273,6 +273,7 @@ private:
     muse::Ret regroupRhythms();
     muse::Ret resequenceRehearsalMarks();
     muse::Ret mirrorNotehead();
+    muse::Ret swapVoiceColumns();
     muse::Ret setVisible(const SetVisibleCommand& command);
     muse::Ret transposeSemitone(const TransposeSemitoneCommand& command);
     muse::Ret implodeExplodeStaff(const StaffImplodeExplodeCommand& command);
