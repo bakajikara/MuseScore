@@ -1738,6 +1738,9 @@ class Chord : public ChordRest
     API_PROPERTY_T(bool, showStemSlash,   SHOW_STEM_SLASH)
     ///\since MuseScore 4.6
     API_PROPERTY(combineVoice,            COMBINE_VOICE)
+    /// Horizontal voice column index (-1 for Auto, 0+ from left to right).
+    ///\since MuseScore 4.8
+    API_PROPERTY_T(int, voiceColumnIndex, VOICE_COLUMN_INDEX)
     /// If the note is a trill cue note (used in ornaments and trills)
     /// \since MuseScore 4.6
     Q_PROPERTY(bool isTrillCueNote READ isTrillCueNote)
