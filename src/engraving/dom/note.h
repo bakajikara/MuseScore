@@ -168,7 +168,14 @@ public:
     void scanElements(std::function<void(EngravingItem*)> func) override;
     void setTrack(track_idx_t val) override;
 
+    int staffMove() const { return m_staffMove; }
+    void setStaffMove(int val) { m_staffMove = val; }
+    int storedStaffMove() const { return m_storedStaffMove; }
+    void checkStaffMoveValidity();
+
     staff_idx_t vStaffIdx() const override;
+    PointF pagePos() const override;
+    PointF canvasPos() const override;
 
     int playTicks() const;
     Fraction playTicksFraction() const;
@@ -545,6 +552,8 @@ private:
 
     int m_userVelocity = 0;     // velocity user offset in percent, or absolute velocity for this note
     int m_fixedLine = 0;        // fixed line number if _fixed == true
+    int m_staffMove = 0;        // relative staff offset from parent chord's vStaffIdx()
+    int m_storedStaffMove = 0;  // remembered staff move while target staff is unavailable
     double m_tuning = 0.0;      // pitch offset in cent, playable only by internal synthesizer
 
     Accidental* m_accidental = nullptr;

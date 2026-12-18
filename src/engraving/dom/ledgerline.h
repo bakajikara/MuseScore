@@ -51,6 +51,11 @@ public:
 
     Chord* chord() const { return toChord(ownershipParent()); }
 
+    staff_idx_t vStaffIdx() const override;
+    void setVStaffIdx(staff_idx_t idx) { m_vStaffIdx = idx; }
+    PointF pagePos() const override;
+    PointF canvasPos() const override;
+
     double len() const { return m_len; }
     void setLen(double v) { m_len = v; }
 
@@ -68,6 +73,7 @@ private:
 
     double m_len = 0.0;
     bool m_vertical = false;
+    staff_idx_t m_vStaffIdx = muse::nidx;
 };
 } // namespace mu::engraving
 #endif

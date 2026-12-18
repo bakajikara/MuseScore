@@ -57,6 +57,7 @@
 #include "score.h"
 #include "segment.h"
 #include "staff.h"
+#include "stafflines.h"
 #include "stafftype.h"
 #include "stem.h"
 #include "stemslash.h"
@@ -266,12 +267,19 @@ std::vector<int> Chord::noteDistances() const
     assert(staffType);
     bool isTabStaff = staffType->isTabStaff();
     int staffMiddleLine = staffType->middleLine();
+    const bool hasCross = hasCrossStaffNotes();
 
     std::vector<int> distances;
     distances.reserve(m_notes.size());
     for (Note* note : m_notes) {
+        int middleLine = staffMiddleLine;
+        if (hasCross && note->staffMove() != 0 && score()) {
+            if (const Staff* noteStaff = score()->staff(note->vStaffIdx())) {
+                middleLine = noteStaff->staffTypeForElement(note)->middleLine();
+            }
+        }
         int noteLine = isTabStaff ? note->string() : note->line();
-        distances.push_back(noteLine - staffMiddleLine);
+        distances.push_back(noteLine - middleLine);
     }
     return distances;
 }
@@ -1247,6 +1255,50 @@ PointF Chord::pagePos() const
     }
     p.ry() += system->staffYpage(vStaffIdx()) + staffOffsetY();
     return p;
+}
+
+bool Chord::hasCrossStaffNotes() const
+{
+    for (const Note* note : m_notes) {
+        if (note->staffMove() != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Chord::hasNotesOnStaff(staff_idx_t staffIdx) const
+{
+    for (const Note* note : m_notes) {
+        if (note->vStaffIdx() == staffIdx) {
+            return true;
+        }
+    }
+    return false;
+}
+
+double Chord::staffYDelta(staff_idx_t targetStaffIdx) const
+{
+    const staff_idx_t chordStaff = vStaffIdx();
+    if (targetStaffIdx == chordStaff) {
+        return 0.0;
+    }
+
+    const Measure* m = measure();
+    const System* system = m ? m->system() : nullptr;
+    if (!m || !system) {
+        return 0.0;
+    }
+
+    if (targetStaffIdx >= system->staves().size() || chordStaff >= system->staves().size()) {
+        return 0.0;
+    }
+
+    double delta = system->staffYpage(targetStaffIdx) - system->staffYpage(chordStaff);
+    if (!isGrace() && targetStaffIdx < m->mstaves().size() && chordStaff < m->mstaves().size()) {
+        delta += m->staffLines(targetStaffIdx)->y() - m->staffLines(chordStaff)->y();
+    }
+    return delta;
 }
 
 //---------------------------------------------------------

@@ -737,6 +737,8 @@ Note::Note(const Note& n, bool link)
     m_userDotPosition   = n.m_userDotPosition;
     m_fixed             = n.m_fixed;
     m_fixedLine         = n.m_fixedLine;
+    m_staffMove         = n.m_staffMove;
+    m_storedStaffMove   = n.m_storedStaffMove;
     m_harmonic          = n.m_harmonic;
     m_hasParens         = n.m_hasParens;
     m_hideGeneratedParens = n.m_hideGeneratedParens;
@@ -2883,7 +2885,7 @@ void Note::verticalDrag(EditData& ed)
             }
         }
     } else {
-        staff_idx_t idx = chord()->vStaffIdx();
+        staff_idx_t idx = vStaffIdx();
         bool error = false;
         AccidentalVal accOffs = firstTiedNote()->chord()->measure()->findAccidental(
             firstTiedNote()->chord()->segment(), idx, ned->line + lineOffset, error);
@@ -3000,7 +3002,7 @@ void Note::updateRelLine(int absLine, bool undoable)
     }
     // int idx      = staffIdx() + chord()->staffMove();
     assert(staffIdx() == chord()->staffIdx());
-    staff_idx_t idx      = chord()->vStaffIdx();
+    staff_idx_t idx      = vStaffIdx();
 
     const Staff* staff  = score()->staff(idx);
     const StaffType* st = staff->staffTypeForElement(this);
@@ -3144,6 +3146,8 @@ PropertyValue Note::getProperty(Pid propertyId) const
         return fixed();
     case Pid::FIXED_LINE:
         return fixedLine();
+    case Pid::STAFF_MOVE:
+        return staffMove();
     case Pid::HAS_PARENTHESES:
         return m_hasParens ? ParenthesesMode::BOTH : ParenthesesMode::NONE;
     case Pid::HIDE_GENERATED_PARENTHESES:
@@ -3251,6 +3255,9 @@ bool Note::setProperty(Pid propertyId, const PropertyValue& v)
     case Pid::FIXED_LINE:
         setFixedLine(v.toInt());
         break;
+    case Pid::STAFF_MOVE:
+        setStaffMove(v.toInt());
+        break;
     case Pid::HAS_PARENTHESES:
         if (v.value<ParenthesesMode>() != ParenthesesMode::BOTH && v.value<ParenthesesMode>() != ParenthesesMode::NONE) {
             ASSERT_X("Notes cannot set left & right parens individually");
@@ -3314,6 +3321,7 @@ PropertyValue Note::propertyDefault(Pid propertyId) const
     case Pid::FIXED:
         return false;
     case Pid::FIXED_LINE:
+    case Pid::STAFF_MOVE:
         return 0;
     case Pid::TPC2:
         return getProperty(Pid::TPC1);
@@ -4268,7 +4276,73 @@ bool Note::transpose(Interval interval, bool useDoubleSharpsFlats)
 staff_idx_t Note::vStaffIdx() const
 {
     const Chord* c = chord();
-    return c ? c->vStaffIdx() : EngravingItem::vStaffIdx();
+    if (!c) {
+        return EngravingItem::vStaffIdx();
+    }
+    const int target = static_cast<int>(c->vStaffIdx()) + m_staffMove;
+    if (target < 0) {
+        return 0;
+    }
+    return static_cast<staff_idx_t>(target);
+}
+
+void Note::checkStaffMoveValidity()
+{
+    const Chord* c = chord();
+    if (!c || !staff() || !part()) {
+        return;
+    }
+
+    const int move = m_staffMove ? m_staffMove : m_storedStaffMove;
+    const int targetIdx = static_cast<int>(c->vStaffIdx()) + move;
+    const Staff* baseStaff = score()->staff(c->vStaffIdx());
+    if (!baseStaff) {
+        return;
+    }
+    const StaffType* baseStaffType = baseStaff->staffTypeForElement(this);
+    const TrackRange trackRange = part()->trackRange();
+    const staff_idx_t minStaff = track2staff(trackRange.startTrack);
+    const staff_idx_t maxStaff = track2staff(trackRange.endTrack);
+    const Staff* targetStaff = (targetIdx >= 0 && static_cast<staff_idx_t>(targetIdx) < score()->nstaves())
+                               ? score()->staff(static_cast<staff_idx_t>(targetIdx))
+                               : nullptr;
+    const StaffType* targetStaffType = targetStaff ? targetStaff->staffTypeForElement(this) : nullptr;
+    const bool isDestinationValid = targetStaff && targetStaff->visible()
+                                    && static_cast<staff_idx_t>(targetIdx) >= minStaff
+                                    && static_cast<staff_idx_t>(targetIdx) < maxStaff
+                                    && targetStaffType && targetStaffType->group() == baseStaffType->group()
+                                    && targetStaff->isLinked() == baseStaff->isLinked();
+    if (!isDestinationValid) {
+        if (m_staffMove) {
+            m_storedStaffMove = m_staffMove;
+        }
+        setStaffMove(0);
+    } else if (!m_staffMove && m_storedStaffMove) {
+        setStaffMove(m_storedStaffMove);
+        m_storedStaffMove = 0;
+    }
+
+    if (isDestinationValid) {
+        m_storedStaffMove = 0;
+    }
+}
+
+PointF Note::pagePos() const
+{
+    PointF p = EngravingItem::pagePos();
+    if (m_staffMove != 0 && chord()) {
+        p.ry() += chord()->staffYDelta(vStaffIdx());
+    }
+    return p;
+}
+
+PointF Note::canvasPos() const
+{
+    PointF p = EngravingItem::canvasPos();
+    if (m_staffMove != 0 && chord()) {
+        p.ry() += chord()->staffYDelta(vStaffIdx());
+    }
+    return p;
 }
 
 void Note::setJianpuOctaveDotCount(size_t count)

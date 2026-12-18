@@ -257,6 +257,9 @@ public:
     Note* selectedNote() const;
 
     PointF pagePos() const override;        ///< position in page coordinates
+    bool hasCrossStaffNotes() const;
+    bool hasNotesOnStaff(staff_idx_t staffIdx) const;
+    double staffYDelta(staff_idx_t targetStaffIdx) const;
     void cmdUpdateNotes(AccidentalState*, staff_idx_t staffIdx);
 
     NoteType noteType() const { return m_noteType; }
