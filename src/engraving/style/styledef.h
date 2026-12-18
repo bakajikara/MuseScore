@@ -278,6 +278,7 @@ enum class Sid : short {
     shortStemStartLocation,
     shortestStem,
     combineVoice,
+    preferHeadToHeadVoiceCollision,
     beginRepeatLeftMargin,
     minNoteDistance,
     barNoteDistance,

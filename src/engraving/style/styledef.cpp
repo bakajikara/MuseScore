@@ -269,6 +269,7 @@ const std::array<StyleDef::StyleValue, size_t(Sid::STYLES)> StyleDef::styleValue
     styleDef(shortStemStartLocation,                     1),
     styleDef(shortestStem,                               PropertyValue(2.5)),
     styleDef(combineVoice,                               true),
+    styleDef(preferHeadToHeadVoiceCollision,             false),
     styleDef(beginRepeatLeftMargin,                      1.0_sp),
     styleDef(minNoteDistance,                            0.35_sp),
     styleDef(barNoteDistance,                            1.25_sp),   // was 1.2

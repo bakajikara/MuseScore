@@ -432,3 +432,48 @@ TEST_F(Engraving_VoiceColumnTests, SwapVoiceColumnsActionAndSingleUndo)
     EXPECT_EQ(c1->voiceColumnIndex(), Chord::VOICE_COLUMN_AUTO);
     EXPECT_EQ(c2->voiceColumnIndex(), Chord::VOICE_COLUMN_AUTO);
 }
+
+TEST_F(Engraving_VoiceColumnTests, GlobalStylePreferHeadToHeadVoiceCollision)
+{
+    auto score = createSingleStaffScore(2);
+    Measure* m1 = score->firstMeasure();
+    Measure* m2 = m1 ? m1->nextMeasure() : nullptr;
+    ASSERT_NE(m1, nullptr);
+    ASSERT_NE(m2, nullptr);
+
+    // Measure 1: 2nd (G4 up, F4 down)
+    Chord* secUp = addChord(score.get(), m1, m1->tick(), 0, { 67 }, Fraction(1, 4));
+    Chord* secDown = addChord(score.get(), m1, m1->tick(), 1, { 65 }, Fraction(1, 4));
+    // Measure 2: non-shareable unison (quarter G4 up, half G4 down)
+    Chord* uniUp = addChord(score.get(), m2, m2->tick(), 0, { 67 }, Fraction(1, 4));
+    Chord* uniDown = addChord(score.get(), m2, m2->tick(), 1, { 67 }, Fraction(1, 2));
+    ASSERT_NE(secUp, nullptr);
+    ASSERT_NE(secDown, nullptr);
+    ASSERT_NE(uniUp, nullptr);
+    ASSERT_NE(uniDown, nullptr);
+    score->doLayout();
+
+    // Default style (false): stem-to-stem / up-stem on left
+    EXPECT_FALSE(score->style().styleB(Sid::preferHeadToHeadVoiceCollision));
+    EXPECT_NEAR(secUp->pos().x(), 0.0, 0.01);
+    EXPECT_GT(secDown->pos().x(), 0.0);
+    EXPECT_NEAR(uniUp->pos().x(), 0.0, 0.01);
+    EXPECT_GT(uniDown->pos().x(), 0.0);
+
+    // Enable score-wide head-to-head style
+    score->transactionManager()->transaction(muse::TranslatableString::untranslatable("Enable head-to-head"), [&](Transaction&) {
+        score->undoChangeStyleVal(Sid::preferHeadToHeadVoiceCollision, true);
+    });
+    score->doLayout();
+
+    EXPECT_NEAR(secDown->pos().x(), 0.0, 0.01);
+    EXPECT_GT(noteSegLeft(secUp->upNote()), noteSegRight(secDown->upNote()));
+    EXPECT_NEAR(uniDown->pos().x(), 0.0, 0.01);
+    EXPECT_GT(noteSegLeft(uniUp->upNote()), noteSegRight(uniDown->upNote()));
+
+    // Explicit voiceColumnIndex overrides the global style
+    setVoiceColumn(score.get(), secUp, 0);
+    setVoiceColumn(score.get(), secDown, 1);
+    EXPECT_NEAR(secUp->pos().x(), 0.0, 0.01);
+    EXPECT_GT(secDown->pos().x(), 0.0);
+}

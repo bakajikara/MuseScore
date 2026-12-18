@@ -509,6 +509,7 @@ void EditStyle::classBegin()
         { StyleId::ledgerLineLength,        false, ledgerLineLength,        0 },
         { StyleId::shortestStem,            false, shortestStem,            0 },
         { StyleId::combineVoice,            false, combineVoices,           resetCombineVoices },
+        { StyleId::preferHeadToHeadVoiceCollision, false, preferHeadToHeadVoiceCollision, resetPreferHeadToHeadVoiceCollision },
 
         { StyleId::arpeggioNoteDistance,    false, arpeggioNoteDistance,    arpeggioNoteDistanceReset },
         { StyleId::arpeggioLineWidth,       false, arpeggioLineWidth,       arpeggioLineWidthReset },

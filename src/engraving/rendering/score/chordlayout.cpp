@@ -2335,6 +2335,7 @@ void ChordLayout::calculateChordOffsets(Segment* segment, staff_idx_t staffIdx, 
     const Staff* staff = ctx.dom().staff(staffIdx);
     double sp = staff->spatium(tick);
     const bool isTab = staff->isTabStaff(segment->tick());
+    const bool preferHeadToHead = ctx.conf().styleB(Sid::preferHeadToHeadVoiceCollision);
 
     Note* bottomUpNote = posInfo.upStemNotes.front();
     Note* topDownNote  = posInfo.downStemNotes.back();
@@ -2345,7 +2346,7 @@ void ChordLayout::calculateChordOffsets(Segment* segment, staff_idx_t staffIdx, 
 
     if (separation == 1) {
         // second
-        if (posInfo.upDots && !posInfo.downDots) {
+        if (preferHeadToHead || (posInfo.upDots && !posInfo.downDots)) {
             offsetInfo.upOffset = posInfo.maxDownWidth + 0.1 * sp;
             offsetInfo.tracksToAdjust.insert(bottomUpNote->track());
         } else {
@@ -2552,7 +2553,7 @@ void ChordLayout::calculateChordOffsets(Segment* segment, staff_idx_t staffIdx, 
             }
         } else if (conflict && (posInfo.upDots && !posInfo.downDots)) {
             offsetInfo.upOffset = posInfo.maxDownWidth + 0.1 * sp;
-        } else if (conflictUnison && separation == 0 && (!posInfo.downGrace || posInfo.upGrace)) {
+        } else if (conflictUnison && separation == 0 && !preferHeadToHead && (!posInfo.downGrace || posInfo.upGrace)) {
             offsetInfo.downOffset = posInfo.maxUpWidth + 0.15 * sp;
         } else if (conflictUnison) {
             offsetInfo.upOffset = posInfo.maxDownWidth + 0.15 * sp;

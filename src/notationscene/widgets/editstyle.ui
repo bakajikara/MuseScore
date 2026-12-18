@@ -5743,21 +5743,41 @@
           <property name="title">
            <string>Alignment in chords</string>
           </property>
-          <layout class="QHBoxLayout" name="horizontalLayout_9">
-           <item>
+          <layout class="QGridLayout" name="gridLayout_alignment">
+           <item row="0" column="0">
             <widget class="QCheckBox" name="combineVoices">
              <property name="text">
               <string>Combine voices that share the same stem direction</string>
              </property>
             </widget>
            </item>
-           <item>
+           <item row="0" column="1">
             <widget class="QToolButton" name="resetCombineVoices">
              <property name="toolTip">
               <string>Reset to default</string>
              </property>
              <property name="accessibleName">
               <string>Reset 'Offset above' value</string>
+             </property>
+             <property name="text">
+              <string notr="true"/>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="0">
+            <widget class="QCheckBox" name="preferHeadToHeadVoiceCollision">
+             <property name="text">
+              <string>Place colliding seconds and unisons head-to-head</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QToolButton" name="resetPreferHeadToHeadVoiceCollision">
+             <property name="toolTip">
+              <string>Reset to default</string>
+             </property>
+             <property name="accessibleName">
+              <string>Reset 'Place colliding seconds and unisons head-to-head' value</string>
              </property>
              <property name="text">
               <string notr="true"/>
@@ -14311,6 +14331,8 @@ followed by dashes</string>
   <tabstop>oversizedNoteheads</tabstop>
   <tabstop>combineVoices</tabstop>
   <tabstop>resetCombineVoices</tabstop>
+  <tabstop>preferHeadToHeadVoiceCollision</tabstop>
+  <tabstop>resetPreferHeadToHeadVoiceCollision</tabstop>
   <tabstop>scrollArea_4</tabstop>
   <tabstop>multiMeasureRests</tabstop>
   <tabstop>minEmptyMeasures</tabstop>
