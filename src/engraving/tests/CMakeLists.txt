@@ -118,6 +118,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/engraving_xml_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/parentheses_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/lyrics_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/lyricsslur_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/automation/utils/automationtestutils.h
     ${CMAKE_CURRENT_LIST_DIR}/page_locks_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/savehiddenparts_tests.cpp
