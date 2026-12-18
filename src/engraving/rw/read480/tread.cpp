@@ -3314,6 +3314,9 @@ bool TRead::readProperties(Note* n, XmlReader& e, ReadContext& ctx)
         TRead::readProperty(n, e, ctx, Pid::VELO_TYPE);
     } else if (tag == "line") {
         n->setLine(e.readInt());
+    } else if (tag == "staffMove") {
+        n->setStaffMove(e.readInt());
+        n->checkStaffMoveValidity();
     } else if (tag == "Fingering") {
         Fingering* f = Factory::createFingering(n);
         f->setTrack(n->track());
