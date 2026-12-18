@@ -83,6 +83,7 @@ class LetRingSegment;
 class SLine;
 class LineSegment;
 class Lyrics;
+class LyricsSlur;
 
 class Marker;
 class MeasureNumber;
@@ -204,6 +205,7 @@ public:
     static void layout(LayoutBreak* item, const Context& ctx);
     static void layout(LetRing* item, const Context& ctx);
     static void layout(Lyrics* item, const Context& ctx);
+    static void layout(LyricsSlur* item, const Context& ctx);
 
     static void layout(NoteHead* item, const Context& ctx);
     static void layout(NoteLine* item, const Context& ctx);

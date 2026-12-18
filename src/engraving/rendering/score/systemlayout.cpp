@@ -1032,6 +1032,11 @@ void SystemLayout::layoutLyrics(const ElementsToLayout& elements, LayoutContext&
         }
         TLayout::layoutSystem(sp, system, ctx);
     }
+
+    for (Spanner* sp : elements.lyricsSlurs) {
+        TLayout::layoutSystem(sp, system, ctx);
+    }
+
     LyricsLayout::computeVerticalPositions(system, ctx);
 }
 
@@ -1688,6 +1693,8 @@ void SystemLayout::collectSpannersToLayout(ElementsToLayout& elements, const Lay
             // TODO: pedal makes sense, but slur doesn't... to figure out
             if (spanner->isSlur() && !toSlur(spanner)->isCrossStaff() && !toSlur(spanner)->hasCrossBeams()) {
                 elements.slurs.push_back(spanner);
+            } else if (spanner->isLyricsSlur()) {
+                elements.lyricsSlurs.push_back(spanner);
             } else if (spanner->isPedal() && toPedal(spanner)->connect45HookToNext()) {
                 elements.pedal.push_back(spanner);
             }
@@ -1716,6 +1723,9 @@ void SystemLayout::collectSpannersToLayout(ElementsToLayout& elements, const Lay
                 break;
             case ElementType::PARTIAL_LYRICSLINE:
                 elements.partialLyricsLines.push_back(spanner);
+                break;
+            case ElementType::LYRICS_SLUR:
+                elements.lyricsSlurs.push_back(spanner);
                 break;
             case ElementType::OTTAVA:
                 if (!spanner->staff()->staffType()->isTabStaff()) {

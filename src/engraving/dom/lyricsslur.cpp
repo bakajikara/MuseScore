@@ -161,13 +161,16 @@ void LyricsSlurSegment::dragGrip(EditData& ed)
                 ed.view()->setDropTarget(nullptr);
             }
         }
+        renderer()->computeBezier(this);
         break;
     case Grip::BEZIER1:
     case Grip::BEZIER2:
         ups(g).off += ed.delta;
+        renderer()->computeBezier(this);
         break;
     case Grip::SHOULDER:
         ups(g).off = PointF();
+        renderer()->computeBezier(this, ed.delta);
         break;
     case Grip::DRAG:
         ups(Grip::DRAG).off = PointF();

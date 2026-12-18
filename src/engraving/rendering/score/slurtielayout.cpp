@@ -25,6 +25,8 @@
 #include "iengravingfont.h"
 
 #include "dom/slur.h"
+#include "dom/lyrics.h"
+#include "dom/lyricsslur.h"
 #include "dom/chord.h"
 #include "dom/clef.h"
 #include "dom/score.h"
@@ -3333,4 +3335,281 @@ void SlurTieLayout::fillShape(SlurTieSegment* slurTieSeg, double slurTieLengthIn
     }
 
     slurTieSeg->mutldata()->setShape(shape);
+}
+
+SpannerSegment* SlurTieLayout::layoutSystem(LyricsSlur* item, System* system, LayoutContext& ctx)
+{
+    UNUSED(ctx);
+
+    const Fraction stick = system->firstMeasure()->tick();
+    const Fraction etick = system->lastMeasure()->endTick();
+
+    LyricsSlurSegment* slurSegment = toLyricsSlurSegment(TLayout::getNextLayoutSystemSegment(item, system, [item]() {
+        return item->newSlurTieSegment();
+    }));
+
+    Lyrics* startLyrics = item->startLyrics();
+    Lyrics* endLyrics = item->endLyrics();
+    if (!startLyrics || !endLyrics || !startLyrics->measure() || !endLyrics->measure()) {
+        slurSegment->mutldata()->setIsSkipDraw(true);
+        return slurSegment;
+    }
+
+    SpannerSegmentType sst;
+    if (item->tick() >= stick) {
+        switch (item->slurDirection()) {
+        case DirectionV::UP:
+            item->setUp(true);
+            break;
+        case DirectionV::DOWN:
+            item->setUp(false);
+            break;
+        case DirectionV::AUTO:
+            item->setUp(item->lyricsPlaceAbove());
+            break;
+        }
+        sst = item->tick2() < etick ? SpannerSegmentType::SINGLE : SpannerSegmentType::BEGIN;
+    } else if (item->tick() < stick && item->tick2() >= etick) {
+        sst = SpannerSegmentType::MIDDLE;
+    } else {
+        sst = SpannerSegmentType::END;
+    }
+    slurSegment->setSpannerSegmentType(sst);
+
+    const double systemX = system->pageX();
+    const double spatium = item->spatium();
+    const double pad = 0.15 * spatium;
+    const bool up = item->up();
+
+    auto attachY = [&](const Lyrics* lyr) {
+        const RectF& bbox = lyr->ldata()->bbox();
+        return lyr->defaultPos().y() + lyr->offset().y() + (up ? bbox.top() - pad : bbox.bottom() + pad);
+    };
+
+    PointF p1;
+    PointF p2;
+    if (startLyrics == endLyrics) {
+        const RectF& bbox = startLyrics->ldata()->bbox();
+        const double leftEdge = startLyrics->pageX() - systemX + bbox.left();
+        const double rightEdge = startLyrics->pageX() - systemX + bbox.right();
+        const double width = rightEdge - leftEdge;
+        double x1 = 0.0;
+        double x2 = 0.0;
+        if (width > 0.0) {
+            const double inset = std::min(0.2 * spatium, 0.12 * width);
+            x1 = leftEdge + inset;
+            x2 = rightEdge - inset;
+        } else {
+            const double centerX = startLyrics->pageX() - systemX;
+            x1 = centerX - 0.5 * spatium;
+            x2 = centerX + 0.5 * spatium;
+        }
+        const double y = attachY(startLyrics);
+        p1 = PointF(x1, y);
+        p2 = PointF(x2, y);
+    } else {
+        double x1 = 0.0;
+        double y1 = 0.0;
+        if (sst == SpannerSegmentType::SINGLE || sst == SpannerSegmentType::BEGIN) {
+            const RectF& startBbox = startLyrics->ldata()->bbox();
+            x1 = startLyrics->pageX() - systemX + startBbox.center().x();
+            y1 = attachY(startLyrics);
+        } else {
+            x1 = system->firstNoteRestSegmentX(true);
+            y1 = attachY(sst == SpannerSegmentType::END ? endLyrics : startLyrics);
+        }
+
+        double x2 = 0.0;
+        double y2 = 0.0;
+        if (sst == SpannerSegmentType::SINGLE || sst == SpannerSegmentType::END) {
+            const RectF& endBbox = endLyrics->ldata()->bbox();
+            x2 = endLyrics->pageX() - systemX + endBbox.center().x();
+            y2 = attachY(endLyrics);
+        } else {
+            x2 = system->endingXForOpenEndedLines();
+            y2 = y1;
+        }
+
+        // Keep horizontal alignment across syllables when endpoints share the same manual Y offset.
+        if (sst == SpannerSegmentType::SINGLE && muse::RealIsEqual(startLyrics->offset().y(), endLyrics->offset().y())) {
+            double commonY = up ? std::min(y1, y2) : std::max(y1, y2);
+            const staff_idx_t staffIdx = item->staffIdx();
+            const track_idx_t startTrack = staffIdx * VOICES;
+            const track_idx_t endTrack = startTrack + VOICES;
+            for (MeasureBase* mb : system->measures()) {
+                if (!mb->isMeasure()) {
+                    continue;
+                }
+                for (Segment& seg : toMeasure(mb)->segments()) {
+                    if (!seg.isChordRestType()) {
+                        continue;
+                    }
+                    if (seg.tick() <= startLyrics->tick() || seg.tick() >= endLyrics->tick()) {
+                        continue;
+                    }
+                    for (track_idx_t track = startTrack; track < endTrack; ++track) {
+                        EngravingItem* el = seg.element(track);
+                        if (!el || !el->isChordRest()) {
+                            continue;
+                        }
+                        for (Lyrics* lyr : toChordRest(el)->lyrics()) {
+                            if (lyr->verse() == item->verse() && lyr->placeAbove() == item->lyricsPlaceAbove()
+                                && muse::RealIsEqual(lyr->offset().y(), startLyrics->offset().y())) {
+                                const double lyrY = attachY(lyr);
+                                commonY = up ? std::min(commonY, lyrY) : std::max(commonY, lyrY);
+                            }
+                        }
+                    }
+                }
+            }
+            y1 = commonY;
+            y2 = commonY;
+        }
+
+        if (x2 < x1 + 0.25 * spatium) {
+            x2 = x1 + 0.25 * spatium;
+        }
+        p1 = PointF(x1, y1);
+        p2 = PointF(x2, y2);
+    }
+
+    slurSegment->mutldata()->setIsSkipDraw(false);
+    slurSegment->mutldata()->setPos(PointF());
+    slurSegment->ups(Grip::START).p = p1;
+    slurSegment->ups(Grip::END).p = p2;
+
+    computeBezier(slurSegment);
+
+    return slurSegment;
+}
+
+void SlurTieLayout::createLyricsSlurSegments(LyricsSlur* item, LayoutContext& ctx)
+{
+    const Lyrics* startLyrics = item->startLyrics();
+    const Lyrics* endLyrics = item->endLyrics();
+    if (!startLyrics || !endLyrics || !startLyrics->measure() || !endLyrics->measure()) {
+        return;
+    }
+
+    const System* startSys = startLyrics->measure()->system();
+    const System* endSys = endLyrics->measure()->system();
+
+    const std::vector<System*>& systems = ctx.dom().systems();
+    const system_idx_t startSysIdx = muse::indexOf(systems, startSys);
+    const system_idx_t endSysIdx = muse::indexOf(systems, endSys);
+    if (startSysIdx == muse::nidx || endSysIdx == muse::nidx) {
+        return;
+    }
+
+    int segmentsNeeded = 0;
+    for (system_idx_t i = startSysIdx; i <= endSysIdx; ++i) {
+        if (systems.at(i)->vbox()) {
+            continue;
+        }
+        ++segmentsNeeded;
+    }
+
+    if (static_cast<int>(item->spannerSegments().size()) != segmentsNeeded) {
+        item->fixupSegments(segmentsNeeded);
+    }
+
+    int segIdx = 0;
+    for (system_idx_t i = startSysIdx; i <= endSysIdx; ++i) {
+        System* system = systems.at(i);
+        if (system->vbox()) {
+            continue;
+        }
+        LyricsSlurSegment* seg = item->segmentAt(segIdx++);
+        seg->moveToSystem(system);
+        if (startSysIdx == endSysIdx) {
+            seg->setSpannerSegmentType(SpannerSegmentType::SINGLE);
+        } else if (i == startSysIdx) {
+            seg->setSpannerSegmentType(SpannerSegmentType::BEGIN);
+        } else if (i != endSysIdx) {
+            seg->setSpannerSegmentType(SpannerSegmentType::MIDDLE);
+        } else {
+            seg->setSpannerSegmentType(SpannerSegmentType::END);
+        }
+    }
+}
+
+void SlurTieLayout::computeBezier(LyricsSlurSegment* slurSeg, PointF shoulderOffset)
+{
+    const PointF pp1 = slurSeg->ups(Grip::START).pos();
+    const PointF pp2 = slurSeg->ups(Grip::END).pos();
+
+    const double dx = pp2.x() - pp1.x();
+    const double dy = pp2.y() - pp1.y();
+    const double slurAngle = muse::RealIsNull(dx) ? 0.0 : std::atan2(dy, dx);
+
+    Transform rotate;
+    rotate.rotateRadians(-slurAngle);
+    Transform toSlurCoordinates;
+    toSlurCoordinates.rotateRadians(-slurAngle);
+    toSlurCoordinates.translate(-pp1.x(), -pp1.y());
+    const Transform toSystemCoordinates = toSlurCoordinates.inverted();
+
+    const PointF p2 = toSlurCoordinates.map(pp2);
+    shoulderOffset = rotate.map(shoulderOffset);
+
+    const double spatium = slurSeg->spatium();
+    const double d = p2.x() / spatium;
+    if (d <= 0.0) {
+        return;
+    }
+
+    double shoulderW = 0.5;
+    if (d < 2.0) {
+        shoulderW = 0.55;
+    } else if (d < 10.0) {
+        shoulderW = 0.5;
+    } else {
+        shoulderW = 0.6;
+    }
+
+    double shoulderH = std::clamp(0.28 * d, 0.35, 1.0) * spatium;
+    if (!slurSeg->lyricsSlur()->up()) {
+        shoulderH = -shoulderH;
+    }
+
+    const double c = p2.x();
+    const double c1 = (c - c * shoulderW) * 0.5 + shoulderOffset.x();
+    const double c2 = c1 + c * shoulderW + shoulderOffset.x();
+    PointF p3(c1, -shoulderH);
+    PointF p4(c2, -shoulderH);
+
+    slurSeg->ups(Grip::BEZIER1).p = toSystemCoordinates.map(p3);
+    slurSeg->ups(Grip::BEZIER2).p = toSystemCoordinates.map(p4);
+
+    p3 += shoulderOffset + rotate.map(slurSeg->ups(Grip::BEZIER1).off);
+    p4 += shoulderOffset + rotate.map(slurSeg->ups(Grip::BEZIER2).off);
+    slurSeg->ups(Grip::BEZIER1).off += rotate.inverted().map(shoulderOffset);
+    slurSeg->ups(Grip::BEZIER2).off += rotate.inverted().map(shoulderOffset);
+
+    const PointF p5 = 0.5 * p2;
+    const PointF p6 = 0.5 * (p3 + p4);
+
+    slurSeg->ups(Grip::BEZIER1).p = toSystemCoordinates.map(p3) - slurSeg->ups(Grip::BEZIER1).off;
+    slurSeg->ups(Grip::BEZIER2).p = toSystemCoordinates.map(p4) - slurSeg->ups(Grip::BEZIER2).off;
+    slurSeg->ups(Grip::DRAG).p = toSystemCoordinates.map(p5);
+    slurSeg->ups(Grip::SHOULDER).p = toSystemCoordinates.map(p6);
+
+    computeMidThickness(slurSeg, d);
+
+    PointF thick(0.0, 0.0);
+    if (slurSeg->lyricsSlur()->styleType() == SlurStyleType::Solid) {
+        thick.setY(slurSeg->ldata()->midThickness());
+    }
+
+    PainterPath path;
+    path.moveTo(PointF());
+    path.cubicTo(p3 - thick, p4 - thick, p2);
+    if (slurSeg->lyricsSlur()->styleType() == SlurStyleType::Solid) {
+        path.cubicTo(p4 + thick, p3 + thick, PointF());
+    }
+
+    path = toSystemCoordinates.map(path);
+    slurSeg->mutldata()->path.set_value(path);
+
+    fillShape(slurSeg, d);
 }

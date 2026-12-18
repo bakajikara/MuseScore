@@ -148,6 +148,7 @@ class LineSegment;
 class Lyrics;
 class LyricsLine;
 class LyricsLineSegment;
+class LyricsSlur;
 
 class Ottava;
 class OttavaSegment;
@@ -295,6 +296,7 @@ public:
     static void layoutLyrics(Lyrics* item, LayoutContext& ctx);
     static void layoutLyricsLine(LyricsLine* item);
     static void layoutLyricsLineSegment(LyricsLineSegment* item, LayoutContext& ctx);
+    static void layoutLyricsSlur(LyricsSlur* item, LayoutContext& ctx);
 
     static void layoutMarker(Marker* item, Marker::LayoutData* ldata, LayoutContext& ctx);
     static void layoutMeasureBase(MeasureBase* item, LayoutContext& ctx); // factory
@@ -394,6 +396,7 @@ public:
     // layoutSystem;
     static SpannerSegment* layoutSystem(Spanner* item, System* system, LayoutContext& ctx); // factory
     static SpannerSegment* layoutSystem(LyricsLine* line, System* system, LayoutContext& ctx);
+    static SpannerSegment* layoutSystem(LyricsSlur* slur, System* system, LayoutContext& ctx);
     static SpannerSegment* layoutSystem(Volta* line, System* system, LayoutContext& ctx);
     static SpannerSegment* layoutSystem(Slur* line, System* system, LayoutContext& ctx);
 

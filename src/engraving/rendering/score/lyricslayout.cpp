@@ -27,6 +27,7 @@
 
 #include "dom/chordrest.h"
 #include "dom/lyrics.h"
+#include "dom/lyricsslur.h"
 #include "dom/measure.h"
 #include "dom/score.h"
 #include "dom/segment.h"
@@ -527,6 +528,8 @@ void LyricsLayout::computeVerticalPositions(staff_idx_t staffIdx, System* system
 
     checkCollisionsWithStaffElements(system, staffIdx, ctx, lyricsVersesAbove, lyricsVersesBelow);
 
+    checkCollisionsBetweenVerses(system, ctx, lyricsVersesAbove, lyricsVersesBelow);
+
     addToSkyline(system, staffIdx, ctx, lyricsVersesAbove, lyricsVersesBelow);
 }
 
@@ -573,6 +576,17 @@ void LyricsLayout::collectLyricsVerses(staff_idx_t staffIdx, System* system, Lyr
             } else {
                 lyricsVersesBelow[verse].addLine(lyricsLineSegment);
             }
+        } else if (spannerSegment->staffIdx() == staffIdx && spannerSegment->isLyricsSlurSegment()) {
+            if (spannerSegment->ldata()->isSkipDraw()) {
+                continue;
+            }
+            LyricsSlurSegment* lyricsSlurSegment = toLyricsSlurSegment(spannerSegment);
+            int verse = lyricsSlurSegment->verse();
+            if (lyricsSlurSegment->lyricsPlaceAbove()) {
+                lyricsVersesAbove[verse].addSlur(lyricsSlurSegment);
+            } else {
+                lyricsVersesBelow[verse].addSlur(lyricsSlurSegment);
+            }
         }
     }
 }
@@ -598,6 +612,10 @@ void LyricsLayout::setDefaultPositions(staff_idx_t staffIdx, const LyricsVersesM
             double y = -(maxVerseAbove - verse) * lyricsLineSegment->lineSpacing() * lyricsLineHeightFactor;
             lyricsLineSegment->move(PointF(0.0, y + lyricsLineSegment->baseLineShift()));
         }
+        for (LyricsSlurSegment* lyricsSlurSegment : lyricsVerse.slurs()) {
+            double y = -(maxVerseAbove - verse) * lyricsSlurSegment->lineSpacing() * lyricsLineHeightFactor;
+            lyricsSlurSegment->mutldata()->moveY(y);
+        }
     }
 
     for (auto& pair : lyricsVersesBelow) {
@@ -612,6 +630,10 @@ void LyricsLayout::setDefaultPositions(staff_idx_t staffIdx, const LyricsVersesM
         for (LyricsLineSegment* lyricsLineSegment : lyricsVerse.lines()) {
             double y = staffHeight + verse * lyricsLineSegment->lineSpacing() * lyricsLineHeightFactor;
             lyricsLineSegment->move(PointF(0.0, y + lyricsLineSegment->baseLineShift()));
+        }
+        for (LyricsSlurSegment* lyricsSlurSegment : lyricsVerse.slurs()) {
+            double y = staffHeight + verse * lyricsSlurSegment->lineSpacing() * lyricsLineHeightFactor;
+            lyricsSlurSegment->mutldata()->moveY(y);
         }
     }
 }
@@ -661,6 +683,52 @@ void LyricsLayout::checkCollisionsWithStaffElements(System* system, staff_idx_t 
     }
 }
 
+void LyricsLayout::checkCollisionsBetweenVerses(System* system, LayoutContext& ctx,
+                                                const LyricsVersesMap& lyricsVersesAbove,
+                                                const LyricsVersesMap& lyricsVersesBelow)
+{
+    const double minVerseGap = 0.15 * ctx.conf().spatium();
+
+    // Push outer verses upward when an adjacent above-staff verse carries a lyrics slur.
+    if (lyricsVersesAbove.size() > 1) {
+        auto it = lyricsVersesAbove.crbegin();
+        int innerVerse = it->first;
+        for (++it; it != lyricsVersesAbove.crend(); ++it) {
+            const int outerVerse = it->first;
+            if (!lyricsVersesAbove.at(innerVerse).slurs().empty() || !it->second.slurs().empty()) {
+                SkylineLine outerSouth = createSkylineForVerse(outerVerse, false, lyricsVersesAbove, system);
+                SkylineLine innerNorth = createSkylineForVerse(innerVerse, true, lyricsVersesAbove, system);
+                const double minDistance = -outerSouth.minDistance(innerNorth);
+                if (minDistance < minVerseGap) {
+                    const double diff = minVerseGap - minDistance;
+                    moveVerses(outerVerse, 0, -diff, lyricsVersesAbove);
+                }
+            }
+            innerVerse = outerVerse;
+        }
+    }
+
+    // Push outer verses downward when an adjacent below-staff verse carries a lyrics slur.
+    if (lyricsVersesBelow.size() > 1) {
+        const int maxVerseBelow = lyricsVersesBelow.crbegin()->first;
+        auto it = lyricsVersesBelow.cbegin();
+        int innerVerse = it->first;
+        for (++it; it != lyricsVersesBelow.cend(); ++it) {
+            const int outerVerse = it->first;
+            if (!lyricsVersesBelow.at(innerVerse).slurs().empty() || !it->second.slurs().empty()) {
+                SkylineLine innerSouth = createSkylineForVerse(innerVerse, false, lyricsVersesBelow, system);
+                SkylineLine outerNorth = createSkylineForVerse(outerVerse, true, lyricsVersesBelow, system);
+                const double minDistance = -innerSouth.minDistance(outerNorth);
+                if (minDistance < minVerseGap) {
+                    const double diff = minVerseGap - minDistance;
+                    moveVerses(outerVerse, maxVerseBelow, diff, lyricsVersesBelow);
+                }
+            }
+            innerVerse = outerVerse;
+        }
+    }
+}
+
 SkylineLine LyricsLayout::createSkylineForVerse(int verse, bool north, const LyricsVersesMap& lyricsVerses, System* system)
 {
     double systemX = system->pageX();
@@ -680,6 +748,11 @@ SkylineLine LyricsLayout::createSkylineForVerse(int verse, bool north, const Lyr
                 lyricsSkyline.add(lyricsLineSeg->shape().translate(lyricsLineSeg->pos()));
             }
         }
+        for (LyricsSlurSegment* lyricsSlurSeg : lyricsVerse.slurs()) {
+            if (lyricsSlurSeg->lyricsAddToSkyline()) {
+                lyricsSkyline.add(lyricsSlurSeg->shape().translate(lyricsSlurSeg->pos()));
+            }
+        }
     }
 
     return lyricsSkyline;
@@ -696,6 +769,9 @@ void LyricsLayout::moveVerses(int fromVerse, int toVerse, double diff, const Lyr
         }
         for (LyricsLineSegment* lyricsLineSeg : lyricsVerse.lines()) {
             lyricsLineSeg->move(PointF(0.0, diff));
+        }
+        for (LyricsSlurSegment* lyricsSlurSeg : lyricsVerse.slurs()) {
+            lyricsSlurSeg->mutldata()->moveY(diff);
         }
     }
 }
@@ -723,6 +799,12 @@ void LyricsLayout::addToSkyline(System* system, staff_idx_t staffIdx, LayoutCont
                 skyline.north().add(lineShape.adjust(0.0, -lyricsVerticalPadding, 0.0, 0.0));
             }
         }
+        for (LyricsSlurSegment* lyricsSlurSeg : lyricsVerse.slurs()) {
+            if (lyricsSlurSeg->lyricsAddToSkyline()) {
+                Shape slurShape = lyricsSlurSeg->shape().translate(lyricsSlurSeg->pos());
+                skyline.north().add(slurShape.adjust(0.0, -lyricsVerticalPadding, 0.0, 0.0));
+            }
+        }
     }
     for (auto& pair : lyricsVersesBelow) {
         const LyricsVerse& lyricsVerse = pair.second;
@@ -737,6 +819,12 @@ void LyricsLayout::addToSkyline(System* system, staff_idx_t staffIdx, LayoutCont
             if (lyricsLineSeg->lyricsAddToSkyline()) {
                 Shape lineShape = lyricsLineSeg->shape().translate(lyricsLineSeg->pos());
                 skyline.south().add(lineShape.adjust(0.0, 0.0, 0.0, lyricsVerticalPadding));
+            }
+        }
+        for (LyricsSlurSegment* lyricsSlurSeg : lyricsVerse.slurs()) {
+            if (lyricsSlurSeg->lyricsAddToSkyline()) {
+                Shape slurShape = lyricsSlurSeg->shape().translate(lyricsSlurSeg->pos());
+                skyline.south().add(slurShape.adjust(0.0, 0.0, 0.0, lyricsVerticalPadding));
             }
         }
     }

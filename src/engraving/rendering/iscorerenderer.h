@@ -71,6 +71,7 @@ class LedgerLine;
 class SLine;
 class LineSegment;
 class Lyrics;
+class LyricsSlurSegment;
 
 class NoteDot;
 
@@ -199,6 +200,7 @@ public:
 
     virtual void computeBezier(TieSegment* tieSeg, PointF shoulderOffset = PointF()) = 0;
     virtual void computeBezier(SlurSegment* slurSeg, PointF shoulderOffser = PointF()) = 0;
+    virtual void computeBezier(LyricsSlurSegment* slurSeg, PointF shoulderOffset = PointF()) = 0;
 
     virtual bool scoreHasTimestampHeadersFooters(const Score* score) const = 0;
 

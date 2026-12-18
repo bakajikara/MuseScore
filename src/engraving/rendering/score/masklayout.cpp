@@ -80,7 +80,7 @@ void MaskLayout::computeMasks(LayoutContext& ctx, Page* page)
         }
 
         for (SpannerSegment* spannerSeg : system->spannerSegments()) {
-            if (!spannerSeg->isSlurTieSegment() || spannerSeg->isTappingHalfSlurSegment()
+            if (!spannerSeg->isSlurTieSegment() || spannerSeg->isTappingHalfSlurSegment() || spannerSeg->isLyricsSlurSegment()
                 || !system->staff(spannerSeg->staffIdx())->show() || !spannerSeg->visible()) {
                 continue;
             }

@@ -103,6 +103,7 @@ void EditModeRenderer::drawItem(const EngravingItem* item, muse::draw::Painter* 
         drawTextBase(item_cast<const TextBase*>(item), painter, currentViewScaling, opt);
         break;
     case ElementType::SLUR_SEGMENT:
+    case ElementType::LYRICS_SLUR_SEGMENT:
     case ElementType::TIE_SEGMENT:
     case ElementType::HAMMER_ON_PULL_OFF_SEGMENT:
     case ElementType::TAPPING_HALF_SLUR_SEGMENT:

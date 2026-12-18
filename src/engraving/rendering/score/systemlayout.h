@@ -154,6 +154,7 @@ private:
         std::vector<Spanner*> voltas;
         std::vector<Spanner*> tempoChangeLines;
         std::vector<Spanner*> partialLyricsLines;
+        std::vector<Spanner*> lyricsSlurs;
         std::vector<Spanner*> allOtherSpanners;
 
         std::vector<GuitarBend*> guitarBends;

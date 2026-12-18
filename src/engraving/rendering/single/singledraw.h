@@ -97,6 +97,7 @@ class LetRingSegment;
 class SLine;
 class LineSegment;
 class Lyrics;
+class LyricsSlurSegment;
 
 class Marker;
 class MeasureNumber;
@@ -231,6 +232,7 @@ private:
     static void draw(const LedgerLine* item, muse::draw::Painter* painter, const PaintOptions& opt);
     static void draw(const LetRingSegment* item, muse::draw::Painter* painter, const PaintOptions& opt);
     static void draw(const Lyrics* item, muse::draw::Painter* painter, const PaintOptions& opt);
+    static void draw(const LyricsSlurSegment* item, muse::draw::Painter* painter, const PaintOptions& opt);
 
     static void draw(const Marker* item, muse::draw::Painter* painter, const PaintOptions& opt);
     static void draw(const MeasureNumber* item, muse::draw::Painter* painter, const PaintOptions& opt);

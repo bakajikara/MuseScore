@@ -32,6 +32,7 @@ class System;
 class Lyrics;
 class LyricsLine;
 class LyricsLineSegment;
+class LyricsSlurSegment;
 class SkylineLine;
 }
 
@@ -42,12 +43,15 @@ class LyricsLayout
     private:
         std::vector<Lyrics*> m_lyrics;
         std::vector<LyricsLineSegment*> m_lines;
+        std::vector<LyricsSlurSegment*> m_slurs;
     public:
         void addLyrics(Lyrics* l) { m_lyrics.push_back(l); }
         void addLine(LyricsLineSegment* lls) { m_lines.push_back(lls); }
+        void addSlur(LyricsSlurSegment* lss) { m_slurs.push_back(lss); }
 
         const std::vector<Lyrics*>& lyrics() const { return m_lyrics; }
         const std::vector<LyricsLineSegment*>& lines() const { return m_lines; }
+        const std::vector<LyricsSlurSegment*>& slurs() const { return m_slurs; }
     };
 
     using LyricsVersesMap = std::map<int, LyricsVerse>;
@@ -78,6 +82,8 @@ private:
 
     static void checkCollisionsWithStaffElements(System* system, staff_idx_t staffIdx,  LayoutContext& ctx,
                                                  const LyricsVersesMap& lyricsVersesAbove, const LyricsVersesMap& lyricsVersesBelow);
+    static void checkCollisionsBetweenVerses(System* system, LayoutContext& ctx,
+                                             const LyricsVersesMap& lyricsVersesAbove, const LyricsVersesMap& lyricsVersesBelow);
     static SkylineLine createSkylineForVerse(int verse, bool north, const LyricsVersesMap& lyricsVerses, System* system);
     static void moveVerses(int fromVerse, int toVerse, double diff, const LyricsVersesMap& lyricsVerses);
 

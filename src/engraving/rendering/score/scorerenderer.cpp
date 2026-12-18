@@ -114,6 +114,11 @@ void ScoreRenderer::computeBezier(SlurSegment* slurSeg, PointF shoulderOffset)
     SlurTieLayout::computeBezier(slurSeg, shoulderOffset);
 }
 
+void ScoreRenderer::computeBezier(LyricsSlurSegment* slurSeg, PointF shoulderOffset)
+{
+    SlurTieLayout::computeBezier(slurSeg, shoulderOffset);
+}
+
 void ScoreRenderer::layoutTextLineBaseSegment(TextLineBaseSegment* item)
 {
     LayoutContext ctx(item->score());

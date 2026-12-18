@@ -65,6 +65,7 @@
 #include "dom/letring.h"
 #include "dom/line.h"
 #include "dom/lyrics.h"
+#include "dom/lyricsslur.h"
 #include "dom/marker.h"
 #include "dom/measurenumber.h"
 #include "dom/measurerepeat.h"
@@ -191,6 +192,8 @@ void SingleLayout::layoutItem(EngravingItem* item)
     case ElementType::LET_RING:     layout(toLetRing(item), ctx);
         break;
     case ElementType::LYRICS:       layout(toLyrics(item), ctx);
+        break;
+    case ElementType::LYRICS_SLUR:  layout(toLyricsSlur(item), ctx);
         break;
     case ElementType::MARKER:       layout(toMarker(item), ctx);
         break;
@@ -1557,6 +1560,29 @@ void SingleLayout::layout(Slur* item, const Context&)
     s->ups(Grip::START).p = PointF(0, 0);
     s->ups(Grip::END).p   = PointF(spatium * 6, 0);
     s->setExtraHeight(0.0);
+
+    SlurTieLayout::computeBezier(s);
+
+    item->setbbox(s->ldata()->bbox());
+}
+
+void SingleLayout::layout(LyricsSlur* item, const Context&)
+{
+    const double spatium = item->spatium();
+    LyricsSlurSegment* s = nullptr;
+    if (item->spannerSegments().empty()) {
+        s = new LyricsSlurSegment(item);
+        s->setTrack(item->track());
+        item->add(s);
+    } else {
+        s = item->frontSegment();
+    }
+
+    s->setSpannerSegmentType(SpannerSegmentType::SINGLE);
+
+    s->setPos(PointF());
+    s->ups(Grip::START).p = PointF(0.0, 0.0);
+    s->ups(Grip::END).p = PointF(spatium * 6.0, 0.0);
 
     SlurTieLayout::computeBezier(s);
 

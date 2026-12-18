@@ -26,6 +26,8 @@
 namespace mu::engraving {
 class LaissezVib;
 class LaissezVibSegment;
+class LyricsSlur;
+class LyricsSlurSegment;
 class Slur;
 class SlurSegment;
 struct SlurTiePos;
@@ -53,6 +55,7 @@ class SlurTieLayout
 {
 public:
     static SpannerSegment* layoutSystem(Slur* item, System* system, LayoutContext& ctx);
+    static SpannerSegment* layoutSystem(LyricsSlur* item, System* system, LayoutContext& ctx);
 
     static TieSegment* layoutTieFor(Tie* item, System* system);
     static TieSegment* layoutTieBack(Tie* item, System* system, LayoutContext& ctx);
@@ -63,8 +66,10 @@ public:
 
     static void computeBezier(TieSegment* tieSeg, PointF shoulderOffset = PointF());
     static void computeBezier(SlurSegment* slurSeg, PointF shoulderOffset = PointF());
+    static void computeBezier(LyricsSlurSegment* slurSeg, PointF shoulderOffset = PointF());
     static double noteOpticalCenterForTie(const Note* note, bool up);
     static void createSlurSegments(Slur* item, LayoutContext& ctx);
+    static void createLyricsSlurSegments(LyricsSlur* item, LayoutContext& ctx);
 
     static void adjustOverlappingSlurs(const std::list<SpannerSegment*>& spannerSegments);
 

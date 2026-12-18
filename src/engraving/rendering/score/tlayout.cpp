@@ -93,6 +93,7 @@
 #include "dom/line.h"
 #include "dom/linkedobjects.h"
 #include "dom/lyrics.h"
+#include "dom/lyricsslur.h"
 
 #include "dom/marker.h"
 #include "dom/measure.h"
@@ -366,6 +367,8 @@ void TLayout::layoutItem(EngravingItem* item, LayoutContext& ctx)
     case ElementType::LYRICSLINE_SEGMENT: layoutLyricsLineSegment(item_cast<LyricsLineSegment*>(item), ctx);
         break;
     case ElementType::PARTIAL_LYRICSLINE_SEGMENT: layoutLyricsLineSegment(item_cast<LyricsLineSegment*>(item), ctx);
+        break;
+    case ElementType::LYRICS_SLUR:      layoutLyricsSlur(item_cast<LyricsSlur*>(item), ctx);
         break;
     case ElementType::MARKER:
         layoutMarker(item_cast<Marker*>(item), static_cast<Marker::LayoutData*>(ldata), ctx);
@@ -5331,6 +5334,11 @@ void TLayout::layoutSlur(Slur* item, LayoutContext& ctx)
     SlurTieLayout::createSlurSegments(item, ctx);
 }
 
+void TLayout::layoutLyricsSlur(LyricsSlur* item, LayoutContext& ctx)
+{
+    SlurTieLayout::createLyricsSlurSegments(item, ctx);
+}
+
 void TLayout::layoutSpacer(Spacer* item, LayoutContext&)
 {
     LAYOUT_CALL_ITEM(item);
@@ -6956,7 +6964,7 @@ void TLayout::layoutWhammyBarSegment(WhammyBarSegment* item, LayoutContext& ctx)
     Autoplace::autoplaceSpannerSegment(item, ldata);
 }
 
-using LayoutSystemTypes = rtti::TypeList<LyricsLine, Slur, HammerOnPullOff, TappingHalfSlur, Volta>;
+using LayoutSystemTypes = rtti::TypeList<LyricsLine, LyricsSlur, Slur, HammerOnPullOff, TappingHalfSlur, Volta>;
 
 class LayoutSystemVisitor : public rtti::Visitor<LayoutSystemVisitor>
 {
@@ -7182,6 +7190,12 @@ SpannerSegment* TLayout::layoutSystem(LyricsLine* line, System* system, LayoutCo
     }
 
     return lineSegm;
+}
+
+SpannerSegment* TLayout::layoutSystem(LyricsSlur* slur, System* system, LayoutContext& ctx)
+{
+    LAYOUT_CALL_ITEM(slur);
+    return SlurTieLayout::layoutSystem(slur, system, ctx);
 }
 
 SpannerSegment* TLayout::layoutSystem(Volta* line, System* system, LayoutContext& ctx)

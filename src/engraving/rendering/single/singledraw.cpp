@@ -83,6 +83,7 @@
 #include "dom/ledgerline.h"
 #include "dom/letring.h"
 #include "dom/lyrics.h"
+#include "dom/lyricsslur.h"
 
 #include "dom/marker.h"
 #include "dom/measure.h"
@@ -302,6 +303,8 @@ void SingleDraw::drawItem(const EngravingItem* item, Painter* painter, const Pai
     case ElementType::SHADOW_NOTE:          draw(item_cast<const ShadowNote*>(item), painter, opt);
         break;
     case ElementType::SLUR_SEGMENT:         draw(item_cast<const SlurSegment*>(item), painter, opt);
+        break;
+    case ElementType::LYRICS_SLUR_SEGMENT:  draw(item_cast<const LyricsSlurSegment*>(item), painter, opt);
         break;
     case ElementType::SPACER:               draw(item_cast<const Spacer*>(item), painter, opt);
         break;
@@ -2262,6 +2265,48 @@ void SingleDraw::draw(const SlurSegment* item, Painter* painter, const PaintOpti
     case SlurStyleType::Undefined:
         break;
     }
+    painter->setPen(pen);
+    painter->drawPath(item->ldata()->path());
+}
+
+void SingleDraw::draw(const LyricsSlurSegment* item, Painter* painter, const PaintOptions& opt)
+{
+    TRACE_DRAW_ITEM;
+
+    Pen pen(item->curColor(opt));
+    const double mag = item->staff() ? item->staff()->staffMag(item->lyricsSlur()->tick()) : 1.0;
+
+    static const std::vector<double> dotted = { 0.01, 1.99 };
+    static const std::vector<double> dashed = { 3.00, 3.00 };
+    static const std::vector<double> wideDashed = { 5.00, 6.00 };
+
+    switch (item->slurTie()->styleType()) {
+    case SlurStyleType::Solid:
+        painter->setBrush(Brush(pen.color()));
+        pen.setCapStyle(PenCapStyle::RoundCap);
+        pen.setJoinStyle(PenJoinStyle::RoundJoin);
+        pen.setWidthF(item->endWidth() * mag);
+        break;
+    case SlurStyleType::Dotted:
+        painter->setBrush(BrushStyle::NoBrush);
+        pen.setCapStyle(PenCapStyle::RoundCap);
+        pen.setDashPattern(dotted);
+        pen.setWidthF(item->dottedWidth() * mag);
+        break;
+    case SlurStyleType::Dashed:
+        painter->setBrush(BrushStyle::NoBrush);
+        pen.setDashPattern(dashed);
+        pen.setWidthF(item->dottedWidth() * mag);
+        break;
+    case SlurStyleType::WideDashed:
+        painter->setBrush(BrushStyle::NoBrush);
+        pen.setDashPattern(wideDashed);
+        pen.setWidthF(item->dottedWidth() * mag);
+        break;
+    case SlurStyleType::Undefined:
+        break;
+    }
+
     painter->setPen(pen);
     painter->drawPath(item->ldata()->path());
 }
