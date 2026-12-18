@@ -22,15 +22,18 @@
 
 #include "pedal.h"
 
+#include <optional>
+
 #include "chord.h"
 #include "chordrest.h"
 #include "dummyparent.h"
 #include "measure.h"
 #include "note.h"
+#include "part.h"
+#include "rest.h"
 #include "score.h"
 #include "system.h"
 #include "text.h"
-#include "rest.h"
 
 #include "log.h"
 
@@ -226,13 +229,106 @@ Pedal* Pedal::findNextInStaff() const
 
 bool Pedal::connect45HookToNext() const
 {
-    if (endHookType() != HookType::HOOK_45) {
+    if (endHookType() != HookType::HOOK_45 || hasRosetteEnd()) {
         return false;
     }
 
     Pedal* nextPedal = findNextInStaff();
 
     return nextPedal && nextPedal->tick() == tick2() && nextPedal->beginHookType() == HookType::HOOK_45;
+}
+
+bool Pedal::hasRosetteEnd() const
+{
+    return !endText().empty()
+           && (endHookType() == HookType::ROSETTE || endText() == STAR_SYMBOL);
+}
+
+bool Pedal::alignRosetteToEndSegment() const
+{
+    if (!hasRosetteEnd() || !score() || tick2() >= score()->endTick()) {
+        return false;
+    }
+
+    if (findNextInStaff()) {
+        return false;
+    }
+
+    const Segment* endSeg = endSegment();
+    if (!endSeg || endSeg->tick() != tick2() || !(endSeg->isChordRestType() || endSeg->isTimeTickType())) {
+        return false;
+    }
+
+    const Measure* endMeasure = endSeg->measure();
+    if (!endMeasure || endMeasure->isMMRest()) {
+        return false;
+    }
+
+    return true;
+}
+
+double Pedal::rosetteEndCenterOffsetX(const Segment* endSeg) const
+{
+    auto chordCenterOffsetX = [](const Chord* chord) -> double {
+        const Note* note = chord->up() ? chord->downNote() : chord->upNote();
+        return note ? chord->x() + note->x() + note->noteheadCenterX() : 0.0;
+    };
+
+    auto findPartCenterOffsetX = [this, &chordCenterOffsetX](const Segment* crSeg) -> std::optional<double> {
+        const Part* p = part();
+        if (!p) {
+            return std::nullopt;
+        }
+        const TrackRange trackRange = p->trackRange();
+        for (track_idx_t t = trackRange.startTrack; t < trackRange.endTrack; ++t) {
+            const EngravingItem* el = crSeg->element(t);
+            if (!el) {
+                continue;
+            }
+            if (el->isChord()) {
+                return chordCenterOffsetX(toChord(el));
+            }
+            if (el->isRest() && !toRest(el)->isFullMeasureRest()) {
+                return el->x() + toRest(el)->centerX();
+            }
+        }
+        return std::nullopt;
+    };
+
+    if (endSeg->isTimeTickType()) {
+        const Segment* crSeg = endSeg->measure()->findSegmentR(SegmentType::ChordRest, endSeg->rtick());
+        if (crSeg && crSeg->isActive()) {
+            if (std::optional<double> partCenter = findPartCenterOffsetX(crSeg)) {
+                return crSeg->x() - endSeg->x() + *partCenter;
+            }
+        }
+        return 0.5 * symWidth(SymId::noteheadBlack);
+    }
+
+    const EngravingItem* item = endElement();
+    if (!item || item->tick() != endSeg->tick()) {
+        const track_idx_t tr2 = effectiveTrack2();
+        item = endSeg->element(tr2);
+        if (!item) {
+            item = endSeg->firstElement(track2staff(tr2));
+        }
+    }
+
+    if (item && item->isChord()) {
+        return chordCenterOffsetX(toChord(item));
+    }
+    if (item && item->isRest()) {
+        const Rest* rest = toRest(item);
+        if (rest->isFullMeasureRest()) {
+            if (std::optional<double> partCenter = findPartCenterOffsetX(endSeg)) {
+                return *partCenter;
+            }
+            return rest->centerX();
+        }
+        return rest->x() + rest->centerX();
+    }
+
+    return 0.5 * symWidth(SymId::noteheadBlack);
 }
 
 //---------------------------------------------------------
@@ -282,6 +378,12 @@ PointF Pedal::linePos(Grip grip, System** sys) const
         } else if (item && item->isRest()) {
             x += toRest(item)->centerX();
         }
+        return PointF(x, 0.0);
+    }
+
+    if (alignRosetteToEndSegment()) {
+        *sys = endSeg->measure()->system();
+        double x = endSeg->x() + endSeg->measure()->x() + rosetteEndCenterOffsetX(endSeg);
         return PointF(x, 0.0);
     }
 

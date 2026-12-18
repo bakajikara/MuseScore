@@ -6206,7 +6206,11 @@ void TLayout::layoutTextLineBaseSegment(TextLineBaseSegment* item, LayoutContext
         item->endText()->setSymbolSize(tl->endTextMusicSymbolsSize());
         item->endText()->setOffset(tl->endTextOffset() * item->mag());
         item->endText()->setAlign(tl->endTextAlign());
-        item->endText()->setPosition(item->isPedalSegment() ? AlignH::RIGHT : tl->endTextPosition());
+        AlignH endTextPosition = tl->endTextPosition();
+        if (item->isPedalSegment()) {
+            endTextPosition = toPedalSegment(item)->pedal()->alignRosetteToEndSegment() ? AlignH::HCENTER : AlignH::RIGHT;
+        }
+        item->endText()->setPosition(endTextPosition);
         item->endText()->setFontStyle(tl->endFontStyle());
         item->endText()->setPlacement(PlacementV::ABOVE);
         item->endText()->setTrack(item->track());

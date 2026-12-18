@@ -56,6 +56,7 @@ class Pedal final : public TextLineBase
     DECLARE_CLASSOF(ElementType::PEDAL)
 
     Sid getPropertyStyle(Pid) const override;
+    double rosetteEndCenterOffsetX(const Segment* endSeg) const;
 
 protected:
     Sid defaultPosSid() const override;
@@ -78,6 +79,8 @@ public:
 
     Pedal* findNextInStaff() const;
     bool connect45HookToNext() const;
+    bool hasRosetteEnd() const;
+    bool alignRosetteToEndSegment() const;
 
     friend class PedalLine;
 };
