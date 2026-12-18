@@ -580,8 +580,18 @@ void NotationSelection::moveSelection(MoveDirection d, MoveSelectionType type)
 
     cmd += typeToString(type);
 
+    const mu::engraving::InputState& is = score()->inputState();
+    const mu::engraving::Segment* oldSegment = is.segment();
+    const track_idx_t oldTrack = is.track();
+    const bool oldBeyondScore = is.beyondScore();
+
     mu::engraving::EngravingItem* item = Navigation::move(score(), cmd);
     m_interaction->resetHitElementContext();
+
+    if (score()->noteEntryMode()
+        && (oldSegment != is.segment() || oldTrack != is.track() || oldBeyondScore != is.beyondScore())) {
+        score()->setSelectionChanged(true);
+    }
 
     notifyAboutSelectionChangedIfNeed();
     m_interaction->showItem(item);
@@ -777,6 +787,12 @@ void NotationSelection::moveSegmentSelection(MoveDirection d)
 void NotationSelection::moveChordNoteSelection(MoveDirection d)
 {
     IF_ASSERT_FAILED(MoveDirection::Up == d || MoveDirection::Down == d) {
+        return;
+    }
+
+    if (score()->noteEntryMode()
+        && (score()->inputState().beyondScore() || (!this->element() && score()->inputState().segment()))) {
+        moveSelection(d == MoveDirection::Up ? MoveDirection::Left : MoveDirection::Right, MoveSelectionType::Track);
         return;
     }
 

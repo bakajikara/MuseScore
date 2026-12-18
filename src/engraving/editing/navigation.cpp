@@ -618,6 +618,45 @@ ChordRest* Score::prevTrack(ChordRest* cr, bool skipMeasureRepeatRests)
     return el;
 }
 
+static ChordRest* nextPrevTrackFromSegment(Score* score, Segment* startSeg, track_idx_t startTrack, bool next)
+{
+    if (!startSeg || startTrack == muse::nidx) {
+        return nullptr;
+    }
+
+    Measure* measure = startSeg->measure();
+    const int tracks = static_cast<int>(score->nstaves() * VOICES);
+    int track = static_cast<int>(startTrack);
+
+    while (true) {
+        if (next) {
+            while (++track < tracks) {
+                if (measure->hasVoice(track)) {
+                    break;
+                }
+            }
+            if (track >= tracks) {
+                return nullptr;
+            }
+        } else {
+            while (--track >= 0) {
+                if (measure->hasVoice(track)) {
+                    break;
+                }
+            }
+            if (track < 0) {
+                return nullptr;
+            }
+        }
+
+        for (Segment* seg = startSeg; seg; seg = seg->prev(SegmentType::ChordRest)) {
+            if (ChordRest* el = toChordRest(seg->element(track))) {
+                return el;
+            }
+        }
+    }
+}
+
 //---------------------------------------------------------
 //   nextMeasure
 //---------------------------------------------------------
@@ -1602,19 +1641,38 @@ EngravingItem* Navigation::move(Score* score, const String& cmd)
             el = cr;
         }
         el = score->cmdNextPrevSection(el, false);
-    } else if (cmd == u"next-track" && cr) {
-        el = score->nextTrack(cr);
-        if (score->noteEntryMode()) {
-            score->inputState().moveInputPos(el);
+    } else if (cmd == u"next-track" && (cr || ois)) {
+        if (score->noteEntryMode() && score->inputState().beyondScore()) {
+            const staff_idx_t curStaff = score->inputState().staffIdx();
+            if (curStaff + 1 < score->nstaves()) {
+                score->inputState().setTrack((curStaff + 1) * VOICES);
+                score->inputState().moveBeyondScore();
+            }
+        } else {
+            el = cr ? score->nextTrack(cr) : nextPrevTrackFromSegment(score, ois, score->inputState().track(), /*next*/ true);
+            if (el && score->noteEntryMode()) {
+                score->inputState().setTrack(el->track());
+                score->inputState().moveInputPos(el);
+            }
         }
-    } else if (cmd == u"prev-track" && cr) {
-        el = score->prevTrack(cr);
-        if (score->noteEntryMode()) {
-            score->inputState().moveInputPos(el);
+    } else if (cmd == u"prev-track" && (cr || ois)) {
+        if (score->noteEntryMode() && score->inputState().beyondScore()) {
+            const staff_idx_t curStaff = score->inputState().staffIdx();
+            if (curStaff > 0) {
+                score->inputState().setTrack((curStaff - 1) * VOICES);
+                score->inputState().moveBeyondScore();
+            }
+        } else {
+            el = cr ? score->prevTrack(cr) : nextPrevTrackFromSegment(score, ois, score->inputState().track(), /*next*/ false);
+            if (el && score->noteEntryMode()) {
+                score->inputState().setTrack(el->track());
+                score->inputState().moveInputPos(el);
+            }
         }
     } else if (cmd == u"top-staff") {
         el = cr ? Navigation::topStaff(score, cr) : Navigation::topStaff(score);
-        if (score->noteEntryMode()) {
+        if (el && score->noteEntryMode()) {
+            score->inputState().setTrack(el->track());
             score->inputState().moveInputPos(el);
         }
     } else if (cmd == u"empty-trailing-measure") {

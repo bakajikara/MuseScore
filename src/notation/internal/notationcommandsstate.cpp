@@ -53,8 +53,6 @@ static const std::vector<Command> HAS_SELECTION_REQUIRED_COMMANDS = {
     FlipHorizontallyCommand::id,
     SelectNextSegmentCommand::id,
     SelectPrevSegmentCommand::id,
-    SelectUpNoteInChordCommand::id,
-    SelectDownNoteInChordCommand::id,
     SelectTopNoteInChordCommand::id,
     SelectBottomNoteInChordCommand::id,
     SelectSimilarCommand::id,
@@ -76,6 +74,11 @@ static const std::vector<Command> HAS_SELECTION_REQUIRED_COMMANDS = {
     ChangeDynamicCommand::id,
     IncreaseDynamicCommand::id,
     DecreaseDynamicCommand::id,
+};
+
+static const std::vector<Command> CHORD_NOTE_NAVIGATION_COMMANDS = {
+    SelectUpNoteInChordCommand::id,
+    SelectDownNoteInChordCommand::id,
 };
 
 static const std::vector<Command> UNDO_REDO_COMMANDS = {
@@ -469,6 +472,7 @@ void NotationCommandsState::init()
 
     controller()->selectionChanged().onNotify(this, [this]() {
         updateCommandStates(HAS_SELECTION_REQUIRED_COMMANDS);
+        updateCommandStates(CHORD_NOTE_NAVIGATION_COMMANDS);
         updateCommandStates(ADD_COMMANDS);
         updateCommandStates({ ToggleRestCommand::id });
         updateCommandStates(commands(VOICE_COMMANDS));
@@ -504,6 +508,7 @@ void NotationCommandsState::init()
 
     controller()->noteInputStateChanged().onNotify(this, [this]() {
         updateCommandStates(NOTE_INPUT_COMMANDS);
+        updateCommandStates(CHORD_NOTE_NAVIGATION_COMMANDS);
         // undo cancels a pending tuplet
         updateCommandStates(UNDO_REDO_COMMANDS);
         updateCommandStates(commands(DURATION_COMMANDS));
@@ -587,6 +592,10 @@ CommandState NotationCommandsState::doCommandState(const Command& command) const
 
     if (muse::contains(HAS_SELECTION_REQUIRED_COMMANDS, command)) {
         return CommandState(controller()->hasSelection(), false);
+    }
+
+    if (muse::contains(CHORD_NOTE_NAVIGATION_COMMANDS, command)) {
+        return CommandState(controller()->hasSelection() || controller()->isNoteInputMode(), false);
     }
 
     if (muse::contains(MOVE_SELECTION_COMMANDS, command)) {
