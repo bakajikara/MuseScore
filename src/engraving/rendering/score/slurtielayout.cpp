@@ -2273,12 +2273,13 @@ void SlurTieLayout::adjustX(TieSegment* tieSegment, SlurTiePos& sPos, Grip start
     const bool isGrace = (chord && chord->isGrace())
                          || ((otherChord && otherChord->isGrace()) && chord->segment() == otherChord->segment());
 
-    PointF systemPos = chordSeg->pos() + chord->measure()->pos() + (isGrace ? chord->pos() : PointF());
+    PointF segSystemPos = chordSeg->pos() + chord->measure()->pos();
     if (chord->vStaffIdx() != tieSegment->vStaffIdx()) {
         System* system = tieSegment->system();
         double yDiff = system->staff(chord->vStaffIdx())->y() - system->staff(tie->staffIdx())->y();
-        systemPos += PointF(0.0, yDiff);
+        segSystemPos += PointF(0.0, yDiff);
     }
+    const PointF chordSystemPos = segSystemPos + chord->pos();
 
     const bool isOuterTieOfChord = tie->isOuterTieOfChord(startOrEnd);
 
@@ -2292,7 +2293,7 @@ void SlurTieLayout::adjustX(TieSegment* tieSegment, SlurTiePos& sPos, Grip start
                 dotsOuterEdge = std::max(dotsOuterEdge, dot->x() + dot->width() + n->x());
             }
         }
-        dotsOuterEdge += systemPos.x();
+        dotsOuterEdge += chordSystemPos.x();
         resultingX = dotsOuterEdge + padding;
         tieSegment->addAdjustmentOffset(PointF(resultingX - tiePoint.x(), 0.0), startOrEnd);
         tiePoint.setX(resultingX);
@@ -2315,7 +2316,7 @@ void SlurTieLayout::adjustX(TieSegment* tieSegment, SlurTiePos& sPos, Grip start
         return;
     }
 
-    Shape shape = isGrace ? chord->shape().translate(systemPos) : chordSeg->staffShape(chord->vStaffIdx()).translated(systemPos);
+    Shape shape = isGrace ? chord->shape().translate(chordSystemPos) : chordSeg->staffShape(chord->vStaffIdx()).translated(segSystemPos);
     bool ignoreDot = start && (isOuterTieOfChord || dotsPlacement == TieDotsPlacement::BEFORE_DOTS);
     bool ignoreLvSeg = tieSegment->isLaissezVibSegment();
     bool ignoreArpeggio = note == chord->downNote() && !tie->up();
@@ -2355,7 +2356,7 @@ void SlurTieLayout::adjustX(TieSegment* tieSegment, SlurTiePos& sPos, Grip start
 
     resultingX = start ? std::max(resultingX, pointToClear) : std::min(resultingX, pointToClear);
 
-    adjustXforLedgerLines(tieSegment, start, chord, note, systemPos, padding, resultingX);
+    adjustXforLedgerLines(tieSegment, start, chord, note, chordSystemPos, padding, resultingX);
 
     tieSegment->addAdjustmentOffset(PointF(resultingX - tiePoint.x(), 0.0), startOrEnd);
     tiePoint.setX(resultingX);
