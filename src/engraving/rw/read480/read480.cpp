@@ -794,8 +794,9 @@ void Read480::pasteStaff(Transaction& tx, XmlReader& e, Segment* dst, staff_idx_
                 if (sp->staffIdx() < dstStaff || sp->staffIdx() >= dstStaff + staves) {
                     continue;
                 }
-                // CHORDREST and NOTE spanners are normally handled already
-                if (sp->anchor() == Spanner::Anchor::CHORDREST || sp->anchor() == Spanner::Anchor::NOTE) {
+                // CHORDREST, NOTE, and LYRICS spanners are normally handled already
+                if (sp->anchor() == Spanner::Anchor::CHORDREST || sp->anchor() == Spanner::Anchor::NOTE
+                    || sp->anchor() == Spanner::Anchor::LYRICS) {
                     continue;
                 }
                 // skip if present originally

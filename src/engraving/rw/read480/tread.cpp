@@ -81,6 +81,7 @@
 #include "../../dom/line.h"
 #include "../../dom/linkedobjects.h"
 #include "../../dom/lyrics.h"
+#include "../../dom/lyricsslur.h"
 #include "../../dom/marker.h"
 #include "../../dom/masterscore.h"
 #include "../../dom/measure.h"
@@ -253,6 +254,8 @@ void TRead::readItem(EngravingItem* item, XmlReader& xml, ReadContext& ctx)
     case ElementType::LYRICS: read(item_cast<Lyrics*>(item), xml, ctx);
         break;
     case ElementType::LYRICSLINE: read(item_cast<LyricsLine*>(item), xml, ctx);
+        break;
+    case ElementType::LYRICS_SLUR: read(item_cast<LyricsSlur*>(item), xml, ctx);
         break;
     case ElementType::MARKER: read(item_cast<Marker*>(item), xml, ctx);
         break;
@@ -627,6 +630,10 @@ void TRead::readScoreSpanners(Score* score, XmlReader& e, ReadContext& ctx)
         const AsciiStringView tag(e.name());
         if (Spanner* spanner = tryCreateSpanner(tag, ctx, /*requireNoteAnchor*/ false)) {
             TRead::readItem(spanner, e, ctx);
+            if (spanner->anchor() == Spanner::Anchor::LYRICS && (!spanner->startElement() || !spanner->endElement())) {
+                delete spanner;
+                continue;
+            }
             if (ctx.pasteMode()) {
                 score->undoAddElement(spanner);
             } else {
@@ -3764,6 +3771,11 @@ bool TRead::readProperties(Slur* s, XmlReader& e, ReadContext& ctx)
     return readProperties(toSlurTie(s), e, ctx);
 }
 
+void TRead::read(LyricsSlur* s, XmlReader& e, ReadContext& ctx)
+{
+    TRead::read(toSlurTie(s), e, ctx);
+}
+
 void TRead::read(SlurTie* s, XmlReader& e, ReadContext& ctx)
 {
     while (e.readNextStartElement()) {
@@ -3783,7 +3795,7 @@ bool TRead::readProperties(SlurTie* s, XmlReader& e, ReadContext& ctx)
     } else if (tag == "lineType") {
         s->setStyleType(static_cast<SlurStyleType>(e.readInt()));
     } else if (tag == "SlurSegment" || tag == "TieSegment" || tag == "LaissezVibSegment" || tag == "PartialTieSegment"
-               || tag == "HammerOnPullOffSegment" || tag == "TappingHalfSlurSegment") {
+               || tag == "HammerOnPullOffSegment" || tag == "TappingHalfSlurSegment" || tag == "LyricsSlurSegment") {
         const int idx = e.intAttribute("no", 0);
         const int n = int(s->spannerSegments().size());
         for (int i = n; i < idx; ++i) {

@@ -97,6 +97,7 @@
 #include "dom/letring.h"
 #include "dom/location.h"
 #include "dom/lyrics.h"
+#include "dom/lyricsslur.h"
 
 #include "dom/marker.h"
 #include "dom/measurenumber.h"
@@ -272,6 +273,8 @@ void TWrite::writeItem(const EngravingItem* item, XmlWriter& xml, WriteContext& 
     case ElementType::LYRICS:       write(item_cast<const Lyrics*>(item), xml, ctx);
         break;
     case ElementType::LYRICSLINE:  write(item_cast<const LyricsLine*>(item), xml, ctx);
+        break;
+    case ElementType::LYRICS_SLUR: write(item_cast<const LyricsSlur*>(item), xml, ctx);
         break;
     case ElementType::MARKER:       write(item_cast<const Marker*>(item), xml, ctx);
         break;
@@ -562,9 +565,9 @@ void TWrite::writeScoreSpanners(const Score* score, track_idx_t startTrack, trac
         if (s->generated() || s->track() < startTrack || s->effectiveTrack2() >= endTrack || !ctx.canWrite(s)) {
             continue;
         }
-        // Do not write chordrest anchored spanners ending on the final tick of the region to the clipboard
-        // The chordrest they are anchored to is outside of the selected region
-        if (s->tick2() == endTick && s->anchor() == Spanner::Anchor::CHORDREST) {
+        // Do not write chordrest or lyrics anchored spanners ending on the final tick of the region to the clipboard
+        // The element they are anchored to is outside of the selected region
+        if (s->tick2() == endTick && (s->anchor() == Spanner::Anchor::CHORDREST || s->anchor() == Spanner::Anchor::LYRICS)) {
             continue;
         }
         // Don't write voltas to clipboard
@@ -2868,6 +2871,17 @@ void TWrite::write(const Slur* item, XmlWriter& xml, WriteContext& ctx)
 
     writeProperty(item, xml, Pid::PARTIAL_SPANNER_DIRECTION);
 
+    writeProperties(static_cast<const SlurTie*>(item), xml, ctx);
+    xml.endElement();
+}
+
+void TWrite::write(const LyricsSlur* item, XmlWriter& xml, WriteContext& ctx)
+{
+    if (!ctx.canWrite(item)) {
+        return;
+    }
+
+    xml.startElement(item);
     writeProperties(static_cast<const SlurTie*>(item), xml, ctx);
     xml.endElement();
 }

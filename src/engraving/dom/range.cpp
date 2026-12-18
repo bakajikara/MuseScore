@@ -27,6 +27,8 @@
 #include "excerpt.h"
 #include "factory.h"
 #include "linkedobjects.h"
+#include "lyrics.h"
+#include "lyricsslur.h"
 #include "measure.h"
 #include "measurerepeat.h"
 #include "note.h"
@@ -978,6 +980,21 @@ bool ScoreRange::write(Transaction& tx, Score* score, const Fraction& tick) cons
                 Chord* dc = toChord(score->findCR(s->tick2(), s->track2()));
                 s->setEndElement(dc->graceNotes()[idx]);
             }
+        }
+        if (s->isLyricsSlur()) {
+            LyricsSlur* ls = toLyricsSlur(s);
+            const int verse = ls->verse();
+            const PlacementV placement = ls->lyricsPlaceAbove() ? PlacementV::ABOVE : PlacementV::BELOW;
+            ChordRest* scr = score->findCR(s->tick(), s->track());
+            ChordRest* ecr = score->findCR(s->tick2(), s->effectiveTrack2());
+            Lyrics* startLyr = scr ? scr->lyrics(verse, placement) : nullptr;
+            Lyrics* endLyr = ecr ? ecr->lyrics(verse, placement) : nullptr;
+            if (!startLyr || !endLyr) {
+                delete s;
+                continue;
+            }
+            s->setStartElement(startLyr);
+            s->setEndElement(endLyr);
         }
         if (s->anchor() == Spanner::Anchor::MEASURE) {
             Fraction startTick = s->tick();

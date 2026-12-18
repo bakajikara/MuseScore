@@ -95,6 +95,7 @@ class LedgerLine;
 class LetRing;
 class Location;
 class Lyrics;
+class LyricsSlur;
 
 class Marker;
 class MeasureNumber;
@@ -243,6 +244,7 @@ public:
     static void write(const Location* item, XmlWriter& xml, WriteContext& ctx);
     static void write(const Lyrics* item, XmlWriter& xml, WriteContext& ctx);
     static void write(const LyricsLine* item, XmlWriter& xml, WriteContext& ctx);
+    static void write(const LyricsSlur* item, XmlWriter& xml, WriteContext& ctx);
 
     static void write(const Marker* item, XmlWriter& xml, WriteContext& ctx);
     static void write(const MeasureNumber* item, XmlWriter& xml, WriteContext& ctx);
