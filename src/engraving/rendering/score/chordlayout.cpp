@@ -2760,6 +2760,399 @@ void ChordLayout::calculateChordOffsets(Segment* segment, staff_idx_t staffIdx, 
     }
 }
 
+static std::pair<double, double> noteHorizontalSpan(const Note* note, bool isTab, bool isJianpu,
+                                                    const StaffType* tab, const LayoutContext& ctx)
+{
+    const Chord* chord = note->chord();
+    if (isTab) {
+        const double fretBackground = ctx.conf().styleS(Sid::tabFretPadding).val() * note->spatium();
+        return { 0.0, note->tabHeadWidth(tab) + 2 * fretBackground };
+    }
+    if (isJianpu) {
+        return { 0.0, note->bboxRightPos() };
+    }
+
+    double overlapMirror = 0.0;
+    if (const Stem* stem = chord->stem()) {
+        overlapMirror = stem->lineWidthMag();
+    } else if (chord->durationType().headType() == NoteHeadType::HEAD_WHOLE) {
+        overlapMirror = ctx.conf().styleAbsolute(Sid::stemWidth) * chord->mag();
+    }
+
+    double noteX = 0.0;
+    if (note->ldata()->mirror()) {
+        if (chord->up()) {
+            noteX = StemLayout::stemPosX(chord) - overlapMirror;
+        } else {
+            noteX = -note->headBodyWidth() + overlapMirror;
+        }
+    } else if (chord->up()) {
+        noteX = chord->noteHeadWidth() - note->headBodyWidth();
+    }
+
+    const double width = std::max(note->headBodyWidth(), note->bboxRightPos());
+    return { noteX, noteX + width };
+}
+
+static bool chordsCollideInSameColumn(const Chord* c1, const Chord* c2)
+{
+    if (c1 == c2 || c1->notes().empty() || c2->notes().empty()) {
+        return false;
+    }
+
+    if (c1->up() != c2->up()) {
+        const Chord* upChord = c1->up() ? c1 : c2;
+        const Chord* downChord = c1->up() ? c2 : c1;
+        return downChord->upNote()->stringOrLine() - upChord->downNote()->stringOrLine() <= 1;
+    }
+
+    if (!Chord::combineVoice(c1, c2)) {
+        return c1->upNote()->stringOrLine() <= c2->downNote()->stringOrLine() + 1
+               && c2->upNote()->stringOrLine() <= c1->downNote()->stringOrLine() + 1;
+    }
+
+    return false;
+}
+
+void ChordLayout::layoutExplicitVoiceColumns(Segment* segment, staff_idx_t staffIdx, const Fraction& tick,
+                                             const ChordPosInfo& posInfo, LayoutContext& ctx)
+{
+    const Staff* staff = ctx.dom().staff(staffIdx);
+    const StaffType* staffType = staff->staffType(tick);
+    const bool isTab = staff->isTabStaff(tick);
+    const bool isJianpu = staff->isJianpuStaff(tick);
+    const double sp = staff->spatium(tick);
+
+    struct HookExtent {
+        double right = 0.0;
+        int topLine = 0;
+        int bottomLine = 0;
+    };
+
+    struct VoiceColumn {
+        std::vector<Chord*> chords;
+        std::vector<Note*> upStemNotes;
+        std::vector<Note*> downStemNotes;
+        int upVoices = 0;
+        int downVoices = 0;
+        double minNoteLeft = 0.0;
+        double maxNoteRight = 0.0;
+        int minLine = INT_MAX;
+        int maxLine = INT_MIN;
+        int stemMinLine = INT_MAX;
+        int stemMaxLine = INT_MIN;
+        bool hasLedgerAbove = false;
+        bool hasLedgerBelow = false;
+        bool hasMirroredUp = false;
+        bool hasMirroredDown = false;
+        bool hasBrevis = false;
+        int maxDots = 0;
+        double maxDotMag = 0.0;
+        bool hasUncombinedDots = false;
+        std::vector<HookExtent> hooks;
+    };
+
+    // Group chords with explicit column indices first
+    std::map<int, VoiceColumn> columnMap;
+    std::vector<Chord*> autoChords;
+    for (Chord* chord : posInfo.chords) {
+        const int colIdx = chord->voiceColumnIndex();
+        if (colIdx >= 0) {
+            columnMap[colIdx].chords.push_back(chord);
+        } else {
+            autoChords.push_back(chord);
+        }
+    }
+
+    // Assign any remaining Auto chords to column 0 unless they collide with explicit chords in column 0
+    for (Chord* chord : autoChords) {
+        int targetCol = 0;
+        auto col0It = columnMap.find(0);
+        if (col0It != columnMap.end()) {
+            bool collidesWithCol0 = false;
+            for (const Chord* existing : col0It->second.chords) {
+                if (chordsCollideInSameColumn(chord, existing)) {
+                    collidesWithCol0 = true;
+                    break;
+                }
+            }
+            if (collidesWithCol0) {
+                targetCol = 1;
+                while (columnMap.count(targetCol)) {
+                    ++targetCol;
+                }
+            }
+        }
+        columnMap[targetCol].chords.push_back(chord);
+    }
+
+    std::vector<VoiceColumn> columns;
+    columns.reserve(columnMap.size());
+    for (auto& [idx, col] : columnMap) {
+        columns.push_back(std::move(col));
+    }
+
+    const int firstLedgerAbove = -2;
+    const int firstLedgerBelow = staff->lines(tick) * 2;
+
+    // Run layoutChords2 per column so mirroring and stem layout stay column-local
+    for (VoiceColumn& col : columns) {
+        for (Chord* chord : col.chords) {
+            if (chord->up()) {
+                ++col.upVoices;
+                col.upStemNotes.insert(col.upStemNotes.end(), chord->notes().begin(), chord->notes().end());
+            } else {
+                ++col.downVoices;
+                col.downStemNotes.insert(col.downStemNotes.end(), chord->notes().begin(), chord->notes().end());
+            }
+        }
+
+        if (col.upVoices > 1) {
+            std::sort(col.upStemNotes.begin(), col.upStemNotes.end(),
+                      [](const Note* n1, const Note* n2) -> bool { return n1->stringOrLine() > n2->stringOrLine(); });
+        }
+        if (col.upVoices > 0) {
+            layoutChords2(col.upStemNotes, true, ctx);
+        }
+
+        if (col.downVoices > 1) {
+            std::sort(col.downStemNotes.begin(), col.downStemNotes.end(),
+                      [](const Note* n1, const Note* n2) -> bool { return n1->stringOrLine() > n2->stringOrLine(); });
+        }
+        if (col.downVoices > 0) {
+            layoutChords2(col.downStemNotes, false, ctx);
+        }
+
+        // Measure actual column extents (noteheads including mirrored ones, stems, flags, ledger lines, dots)
+        for (Chord* chord : col.chords) {
+            if (chord->durationType().headType() == NoteHeadType::HEAD_BREVIS) {
+                col.hasBrevis = true;
+            }
+            if (chord->dots() > 0 && !chordHasDotsAllInvisible(chord)) {
+                col.maxDots = std::max(col.maxDots, chord->dots());
+                col.maxDotMag = std::max(col.maxDotMag, chord->mag());
+                if (!chord->shouldCombineVoice()) {
+                    col.hasUncombinedDots = true;
+                }
+            }
+
+            int chordMinLine = INT_MAX;
+            int chordMaxLine = INT_MIN;
+            for (const Note* note : chord->notes()) {
+                const int line = note->stringOrLine();
+                chordMinLine = std::min(chordMinLine, line);
+                chordMaxLine = std::max(chordMaxLine, line);
+                col.minLine = std::min(col.minLine, line);
+                col.maxLine = std::max(col.maxLine, line);
+
+                if (note->ldata()->mirror()) {
+                    if (chord->up()) {
+                        col.hasMirroredUp = true;
+                    } else {
+                        col.hasMirroredDown = true;
+                    }
+                }
+
+                const auto [nLeft, nRight] = noteHorizontalSpan(note, isTab, isJianpu, staffType, ctx);
+                col.minNoteLeft = std::min(col.minNoteLeft, nLeft);
+                col.maxNoteRight = std::max(col.maxNoteRight, nRight);
+            }
+
+            int chordStemMin = chordMinLine;
+            int chordStemMax = chordMaxLine;
+            if (const Stem* stem = chord->stem()) {
+                const int stemLenLines = static_cast<int>(std::round(stem->ldata()->bbox().height() / sp * 2));
+                if (chord->up()) {
+                    chordStemMin = chordMinLine - stemLenLines;
+                } else {
+                    chordStemMax = chordMaxLine + stemLenLines;
+                }
+            }
+            col.stemMinLine = std::min(col.stemMinLine, chordStemMin);
+            col.stemMaxLine = std::max(col.stemMaxLine, chordStemMax);
+
+            if (Hook* hook = chord->hook(); hook && !chord->beam()) {
+                if (hook->ldata()->bbox().isEmpty()) {
+                    TLayout::layoutHook(hook, hook->mutldata());
+                }
+                const double hookOriginX = chord->up() ? StemLayout::stemPosX(chord) : 0.0;
+                const int hookLines = static_cast<int>(std::ceil(hook->ldata()->bbox().height() / sp * 2));
+                HookExtent ext;
+                ext.right = hookOriginX + hook->width();
+                if (chord->up()) {
+                    ext.topLine = chordStemMin;
+                    ext.bottomLine = chordStemMin + hookLines;
+                } else {
+                    ext.bottomLine = chordStemMax;
+                    ext.topLine = chordStemMax - hookLines;
+                }
+                col.hooks.push_back(ext);
+            }
+        }
+
+        col.hasLedgerAbove = col.minLine <= firstLedgerAbove;
+        col.hasLedgerBelow = col.maxLine >= firstLedgerBelow;
+    }
+
+    // Check which chords have dots that will remain attached to their own column rather than shifting past later columns
+    auto dotsStayAtColumn = [&](size_t colIdx) -> bool {
+        const VoiceColumn& col = columns[colIdx];
+        if (col.maxDots <= 0) {
+            return false;
+        }
+        if (col.hasUncombinedDots) {
+            return true;
+        }
+        bool anyLaterDots = false;
+        for (size_t k = colIdx + 1; k < columns.size(); ++k) {
+            if (columns[k].maxDots > 0) {
+                anyLaterDots = true;
+                break;
+            }
+        }
+        if (!anyLaterDots) {
+            return true;
+        }
+
+        // If a later column also has dots, check whether setDotX will align them together
+        for (const Chord* c1 : col.chords) {
+            if (c1->dots() == 0 || chordHasDotsAllInvisible(const_cast<Chord*>(c1))) {
+                continue;
+            }
+            bool sharedWithLater = false;
+            for (size_t k = colIdx + 1; k < columns.size(); ++k) {
+                for (const Chord* c2 : columns[k].chords) {
+                    if (c2->dots() == 0 || chordHasDotsAllInvisible(const_cast<Chord*>(c2))) {
+                        continue;
+                    }
+                    if (c1->up() == c2->up() && Chord::combineVoice(c1, c2)) {
+                        sharedWithLater = true;
+                        break;
+                    }
+                    if (c1->up() != c2->up() && Chord::combineVoice(c1, c2)) {
+                        const Chord* upChord = c1->up() ? c1 : c2;
+                        const Chord* downChord = c1->up() ? c2 : c1;
+                        if (downChord->upNote()->line() - upChord->downNote()->line() < 2) {
+                            sharedWithLater = true;
+                            break;
+                        }
+                    }
+                }
+                if (sharedWithLater) {
+                    break;
+                }
+            }
+            if (!sharedWithLater) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const double ledgerLen = ctx.conf().styleS(Sid::ledgerLineLength).val() * sp;
+    const double ledgerGap = 0.15 * sp;
+    const double dotGlyphWidth = segment->symWidth(SymId::augmentationDot);
+
+    // Place columns left-to-right with the leftmost column anchored at x = 0
+    std::vector<double> colX(columns.size(), 0.0);
+    for (size_t i = 1; i < columns.size(); ++i) {
+        const VoiceColumn& right = columns[i];
+        double x = 0.0;
+
+        for (size_t j = 0; j < i; ++j) {
+            const VoiceColumn& left = columns[j];
+            const bool leftAllUp = left.upVoices > 0 && left.downVoices == 0;
+            const bool leftAllDown = left.downVoices > 0 && left.upVoices == 0;
+            const bool rightAllUp = right.upVoices > 0 && right.downVoices == 0;
+            const bool rightAllDown = right.downVoices > 0 && right.upVoices == 0;
+
+            const bool leftDotsInGap = dotsStayAtColumn(j);
+            const bool leftLedgerCollides = !isTab && !isJianpu
+                                            && ((left.hasLedgerAbove && right.stemMinLine <= firstLedgerAbove + 1)
+                                                || (left.hasLedgerBelow && right.stemMaxLine >= firstLedgerBelow - 1));
+            const bool rightLedgerCollides = !isTab && !isJianpu
+                                             && ((right.hasLedgerAbove && left.stemMinLine <= firstLedgerAbove + 1)
+                                                 || (right.hasLedgerBelow && left.stemMaxLine >= firstLedgerBelow - 1));
+
+            bool hookCollides = false;
+            double maxCollidingHookRight = 0.0;
+            for (const HookExtent& hook : left.hooks) {
+                if (hook.bottomLine >= right.stemMinLine - 1 && hook.topLine <= right.stemMaxLine + 1) {
+                    hookCollides = true;
+                    maxCollidingHookRight = std::max(maxCollidingHookRight, hook.right);
+                }
+            }
+
+            // Compute base horizontal gap between left and right columns
+            double baseGap = 0.15 * sp;
+            const bool isAdjacent = (j + 1 == i);
+            const bool isCleanStemToStemSecond = isAdjacent && !isTab && !isJianpu
+                                                 && leftAllUp && rightAllDown
+                                                 && !left.hasMirroredUp && !right.hasMirroredDown
+                                                 && !left.hasBrevis && !right.hasBrevis
+                                                 && !leftDotsInGap && !hookCollides
+                                                 && !leftLedgerCollides && !rightLedgerCollides
+                                                 && (right.minLine - left.maxLine == 1);
+            if (isCleanStemToStemSecond) {
+                const Chord* rightChord = right.chords.front();
+                const Chord* leftChord = left.chords.front();
+                if (rightChord->stem() && leftChord->stem()) {
+                    baseGap = -rightChord->stem()->lineWidthMag();
+                } else {
+                    baseGap = -ctx.conf().styleAbsolute(Sid::stemWidth) * rightChord->mag();
+                }
+            } else if (isAdjacent && !isTab && !isJianpu && leftAllDown && rightAllUp
+                       && !left.hasMirroredDown && !right.hasMirroredUp
+                       && (left.minLine - right.maxLine == 1 || right.minLine - left.maxLine == 1)) {
+                baseGap = 0.1 * sp;
+            }
+
+            double requiredX = colX[j] + left.maxNoteRight - right.minNoteLeft + baseGap;
+
+            if (hookCollides) {
+                requiredX = std::max(requiredX, colX[j] + maxCollidingHookRight - right.minNoteLeft + 0.15 * sp);
+            }
+
+            if (leftLedgerCollides || rightLedgerCollides) {
+                const double ledgerExtra = (leftLedgerCollides ? ledgerLen : 0.0) + (rightLedgerCollides ? ledgerLen : 0.0);
+                requiredX = std::max(requiredX, colX[j] + left.maxNoteRight - right.minNoteLeft + ledgerExtra + ledgerGap);
+            }
+
+            if (leftDotsInGap) {
+                double dotExtent = ctx.conf().styleAbsolute(Sid::dotNoteDistance) + dotGlyphWidth;
+                if (left.maxDots > 1) {
+                    dotExtent += ctx.conf().styleAbsolute(Sid::dotDotDistance) * (left.maxDots - 1);
+                }
+                dotExtent *= left.maxDotMag;
+                dotExtent += 0.1 * sp;
+                requiredX = std::max(requiredX, colX[j] + left.maxNoteRight - right.minNoteLeft + dotExtent);
+            }
+
+            x = std::max(x, requiredX);
+        }
+
+        colX[i] = x;
+    }
+
+    // Apply computed column X offsets to chords (column 0 remains at x = 0)
+    for (size_t i = 0; i < columns.size(); ++i) {
+        for (Chord* chord : columns[i].chords) {
+            chord->mutldata()->setPosX(colX[i]);
+        }
+    }
+
+    // Layout notes and dots across all chords with cross-column shareHeads disabled
+    std::vector<Note*> allNotes;
+    for (Chord* chord : posInfo.chords) {
+        allNotes.insert(allNotes.end(), chord->notes().begin(), chord->notes().end());
+    }
+    if (posInfo.chords.size() > 1) {
+        std::sort(allNotes.begin(), allNotes.end(),
+                  [](const Note* n1, const Note* n2) -> bool { return n1->stringOrLine() > n2->stringOrLine(); });
+    }
+    layoutChords3(posInfo.chords, allNotes, staff, ctx);
+}
+
 //---------------------------------------------------------
 //   layoutChords1
 //    - layout upstem and downstem chords
@@ -2811,17 +3204,25 @@ void ChordLayout::layoutChords1(LayoutContext& ctx, Segment* segment, staff_idx_
     ChordPosInfo posInfo = calculateChordPosInfo(segment, staffIdx, partStartTrack, partEndTrack, ctx);
 
     if (posInfo.upVoices + posInfo.downVoices && (staffType->stemThrough() || staffType->isCommonTabStaff())) {
-        // TODO: use track as secondary sort criteria?
-        // otherwise there might be issues with unisons between voices
-        // in some corner cases
+        const bool hasExplicitVoiceColumn = std::any_of(posInfo.chords.begin(), posInfo.chords.end(), [](const Chord* c) {
+            return c->voiceColumnIndex() != Chord::VOICE_COLUMN_AUTO;
+        });
 
-        calculateMaxNoteWidths(posInfo, tick, staff, ctx);
+        if (hasExplicitVoiceColumn) {
+            layoutExplicitVoiceColumns(segment, staffIdx, tick, posInfo, ctx);
+        } else {
+            // TODO: use track as secondary sort criteria?
+            // otherwise there might be issues with unisons between voices
+            // in some corner cases
 
-        OffsetInfo offsetInfo = centreChords(segment, posInfo, staffIdx, tick, ctx);
+            calculateMaxNoteWidths(posInfo, tick, staff, ctx);
 
-        calculateChordOffsets(segment, staffIdx, tick, offsetInfo, posInfo, ctx);
+            OffsetInfo offsetInfo = centreChords(segment, posInfo, staffIdx, tick, ctx);
 
-        applyChordOffsets(segment, staffIdx, partStartTrack, partEndTrack, offsetInfo, posInfo, ctx);
+            calculateChordOffsets(segment, staffIdx, tick, offsetInfo, posInfo, ctx);
+
+            applyChordOffsets(segment, staffIdx, partStartTrack, partEndTrack, offsetInfo, posInfo, ctx);
+        }
     }
 
     if (!isTab) {
