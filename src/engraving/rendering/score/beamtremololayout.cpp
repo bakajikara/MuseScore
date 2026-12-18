@@ -747,14 +747,16 @@ bool BeamTremoloLayout::calculateAnchors(const BeamBase* item, BeamBase::LayoutD
     double endLength = endChord->defaultStemLength();
     double startAnchorBase = ldata->startAnchor.y() + (ldata->up ? startLength : -startLength);
     double endAnchorBase = ldata->endAnchor.y() + (ldata->up ? endLength : -endLength);
-    int startNote = ldata->up ? startChord->upNote()->line() : startChord->downNote()->line();
-    int endNote = ldata->up ? endChord->upNote()->line() : endChord->downNote()->line();
+    const Note* startOuterNote = ldata->up ? startChord->upNote() : startChord->downNote();
+    const Note* endOuterNote = ldata->up ? endChord->upNote() : endChord->downNote();
+    int startNote = startOuterNote->line();
+    int endNote = endOuterNote->line();
     if (ldata->tab) {
         startNote = ldata->up ? startChord->upString() : startChord->downString();
         endNote = ldata->up ? endChord->upString() : endChord->downString();
     }
-    staff_idx_t startStaff = startChord->vStaffIdx();
-    staff_idx_t endStaff = endChord->vStaffIdx();
+    staff_idx_t startStaff = startOuterNote->vStaffIdx();
+    staff_idx_t endStaff = endOuterNote->vStaffIdx();
     BeamBase::NotePosition startPos = BeamBase::NotePosition(startNote, startStaff);
     BeamBase::NotePosition endPos = BeamBase::NotePosition(endNote, endStaff);
 

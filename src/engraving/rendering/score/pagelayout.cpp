@@ -336,9 +336,26 @@ void PageLayout::collectPage(LayoutContext& ctx)
                             continue;
                         }
                         ChordRest* cr = toChordRest(e2);
-                        if (BeamLayout::isStartOfCrossBeam(cr)) {                           // layout cross staff beams
-                            TLayout::layoutBeam(cr->beam(), ctx);
-                            BeamLayout::checkCrossPosAndStemConsistency(cr->beam(), ctx);
+                        Beam* beam = cr->beam();
+                        const bool isStartOfBeam = beam && !beam->elements().empty() && beam->elements().front() == cr;
+                        if (isStartOfBeam && (beam->cross() || BeamLayout::hasCrossStaffChord(beam))) {
+                            if (BeamLayout::hasCrossStaffChord(beam)) {
+                                for (ChordRest* elem : beam->elements()) {
+                                    if (!elem->isChord()) {
+                                        continue;
+                                    }
+                                    Chord* beamChord = toChord(elem);
+                                    if (beamChord->hasCrossStaffNotes()) {
+                                        ChordLayout::layoutCrossStaffStem(beamChord, ctx);
+                                    } else {
+                                        ChordLayout::layoutStem(beamChord, ctx);
+                                    }
+                                }
+                            }
+                            TLayout::layoutBeam(beam, ctx);
+                            if (beam->cross()) {
+                                BeamLayout::checkCrossPosAndStemConsistency(beam, ctx);
+                            }
                         }
                         if (TupletLayout::notTopTuplet(cr)) {
                             // fix layout of tuplets
@@ -352,8 +369,21 @@ void PageLayout::collectPage(LayoutContext& ctx)
 
                         if (cr->isChord()) {
                             Chord* c = toChord(cr);
+                            if (c->hasCrossStaffNotes() && !c->beam()) {
+                                ChordLayout::layoutCrossStaffStem(c, ctx);
+                            }
                             for (Chord* cc : c->graceNotes()) {
+                                if (cc->hasCrossStaffNotes() && !cc->beam()) {
+                                    ChordLayout::layoutCrossStaffStem(cc, ctx);
+                                }
                                 if (cc->beam() && cc->beam()->elements().front() == cc) {
+                                    if (BeamLayout::hasCrossStaffChord(cc->beam())) {
+                                        for (ChordRest* elem : cc->beam()->elements()) {
+                                            if (elem->isChord() && toChord(elem)->hasCrossStaffNotes()) {
+                                                ChordLayout::layoutCrossStaffStem(toChord(elem), ctx);
+                                            }
+                                        }
+                                    }
                                     TLayout::layoutBeam(cc->beam(), ctx);
                                     BeamLayout::checkCrossPosAndStemConsistency(cc->beam(), ctx);
                                 }

@@ -44,7 +44,11 @@ double StemLayout::calcDefaultStemLength(Chord* item, const LayoutContext& ctx)
     // returns default length even if the chord doesn't have a stem
     const MStyle& style = ctx.conf().style();
     const Chord::LayoutData* ldata = item->ldata();
-    const Staff* staff = item->staff();
+    const bool hasCrossStaffNotes = item->hasCrossStaffNotes();
+    const Note* endNote = ldata->up ? item->upNote() : item->downNote();
+    const Staff* staff = hasCrossStaffNotes && item->score()
+                         ? item->score()->staff(endNote->vStaffIdx())
+                         : item->staff();
 
     double spatium = item->spatium();
     double lineDistance = (staff ? staff->lineDistance(item->tick()) : 1.0);
@@ -68,7 +72,7 @@ double StemLayout::calcDefaultStemLength(Chord* item, const LayoutContext& ctx)
                          / spatium;
     int shortestStem = style.styleB(Sid::useWideBeams) ? 12 : (style.styleD(Sid::shortestStem) + std::abs(extraHeight)) * 4;
     int quarterSpacesPerLine = std::floor(lineDistance * 2);
-    int chordHeight = (item->downLine() - item->upLine()) * quarterSpacesPerLine; // convert to quarter spaces
+    int chordHeight = hasCrossStaffNotes ? 0 : (item->downLine() - item->upLine()) * quarterSpacesPerLine; // convert to quarter spaces
     int stemLength = defaultStemLength;
 
     int minStemLengthQuarterSpaces = calcMinStemLength(item, ctx);
@@ -119,15 +123,25 @@ double StemLayout::calcDefaultStemLength(Chord* item, const LayoutContext& ctx)
         stemLength = calc4BeamsException(item, stemLength);
     }
 
-    double finalStemLength = (chordHeight / 4.0 * spatium) + ((stemLength / 4.0 * spatium) * item->intrinsicMag());
+    double chordSpanY = chordHeight / 4.0 * spatium;
+    if (hasCrossStaffNotes) {
+        const Note* upNote = item->upNote();
+        const Note* downNote = item->downNote();
+        const double upNoteY = upNote->ldata()->pos().y() + item->staffYDelta(upNote->vStaffIdx());
+        const double downNoteY = downNote->ldata()->pos().y() + item->staffYDelta(downNote->vStaffIdx());
+        chordSpanY = std::max(0.0, downNoteY - upNoteY);
+    }
+    const double tipStemLength = (stemLength / 4.0 * spatium) * item->intrinsicMag();
+    double finalStemLength = chordSpanY + tipStemLength;
     double extraLength = 0.;
     Note* startNote = ldata->up ? item->downNote() : item->upNote();
     if (!startNote->fixed()) {
         // when the chord's magnitude is < 1, the stem length with mag can find itself below the middle line.
         // in those cases, we have to add the extra amount to it to bring it to a minimum.
         double upValue = ldata->up ? -1. : 1.;
-        double stemStart = startNote->ldata()->pos().y();
-        double stemEndMag = stemStart + (finalStemLength * upValue);
+        double stemEndMag = hasCrossStaffNotes
+                            ? endNote->ldata()->pos().y() + (tipStemLength * upValue)
+                            : startNote->ldata()->pos().y() + (finalStemLength * upValue);
         double topLine = 0.0;
         lineDistance *= spatium;
         double bottomLine = lineDistance * (staffLineCount - 1.0);
@@ -235,10 +249,11 @@ PointF StemLayout::stemPos(const Chord* item)
     if (item->ldata()->up) {
         const Note* downNote = item->downNote();
         double nhw = item->notes().size() == 1 ? downNote->bboxRightPos() : item->noteHeadWidth();
-        return item->pagePos() + PointF(nhw, downNote->pos().y());
+        return item->pagePos() + PointF(nhw, downNote->pos().y() + item->staffYDelta(downNote->vStaffIdx()));
     }
 
-    return item->pagePos() + PointF(0.0, item->upNote()->pos().y());
+    const Note* upNote = item->upNote();
+    return item->pagePos() + PointF(0.0, upNote->pos().y() + item->staffYDelta(upNote->vStaffIdx()));
 }
 
 PointF StemLayout::stemPos(const Rest* item)

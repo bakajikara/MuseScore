@@ -95,6 +95,7 @@ public:
     static void layoutArticulations3(Chord* item, Slur* s, LayoutContext& ctx);
 
     static void layoutStem(Chord* item, const LayoutContext& ctx);
+    static void layoutCrossStaffStem(Chord* item, const LayoutContext& ctx);
 
     static void computeUp(const Chord* item, ChordRest::LayoutData* ldata, const LayoutContext& ctx);
     static void computeUp(ChordRest* item, const LayoutContext& ctx);

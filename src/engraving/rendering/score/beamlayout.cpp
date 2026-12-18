@@ -219,8 +219,12 @@ void BeamLayout::layout1(Beam* item, LayoutContext& ctx)
             item->setMinMove(std::min(item->minCRMove(), i));
             item->setMaxMove(std::max(item->maxCRMove(), i));
 
-            for (int distance : chord->noteDistances()) {
-                item->notePositions().push_back(BeamBase::NotePosition(distance, cr->vStaffIdx()));
+            const std::vector<int> distances = chord->noteDistances();
+            for (size_t idx = 0; idx < distances.size(); ++idx) {
+                const staff_idx_t noteStaffIdx = idx < chord->notes().size()
+                                                 ? chord->notes().at(idx)->vStaffIdx()
+                                                 : cr->vStaffIdx();
+                item->notePositions().push_back(BeamBase::NotePosition(distances[idx], noteStaffIdx));
             }
         }
     }
@@ -435,6 +439,21 @@ bool BeamLayout::isStartOfCrossBeam(ChordRest* cr)
     Beam* b = cr->beam();
     if (b && b->elements().front() == cr) {
         if (b->cross()) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool BeamLayout::hasCrossStaffChord(const Beam* beam)
+{
+    if (!beam) {
+        return false;
+    }
+
+    for (const ChordRest* cr : beam->elements()) {
+        if (cr->isChord() && toChord(cr)->hasCrossStaffNotes()) {
             return true;
         }
     }

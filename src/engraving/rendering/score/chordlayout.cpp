@@ -1341,6 +1341,38 @@ void ChordLayout::layoutStem(Chord* item, const LayoutContext& ctx)
     }
 }
 
+void ChordLayout::layoutCrossStaffStem(Chord* item, const LayoutContext& ctx)
+{
+    TRACEFUNC;
+
+    if (!item || !item->hasCrossStaffNotes()) {
+        return;
+    }
+
+    const Measure* measure = item->measure();
+    if (!measure || !measure->system()) {
+        return;
+    }
+
+    item->setDefaultStemLength(StemLayout::calcDefaultStemLength(item, ctx));
+
+    if (!item->stem()) {
+        return;
+    }
+
+    item->stem()->mutldata()->setPosX(StemLayout::stemPosX(item));
+    item->stem()->setBaseLength(Spatium::fromAbsolute(item->defaultStemLength(), item->spatium()));
+    TLayout::layoutStem(item->stem(), item->stem()->mutldata(), ctx.conf());
+
+    if (item->hook()) {
+        item->hook()->setPos(item->stem()->flagPosition());
+    }
+
+    if (item->stemSlash()) {
+        TLayout::layoutStemSlash(item->stemSlash(), item->stemSlash()->mutldata(), ctx.conf());
+    }
+}
+
 bool ChordLayout::computeUpBeamCase(const Chord* item, Beam* beam)
 {
     if (beam->cross()) {

@@ -28,6 +28,7 @@
 #include "../dom/arpeggio.h"
 #include "../dom/beam.h"
 #include "../dom/chord.h"
+#include "../dom/note.h"
 #include "../dom/stem.h"
 #include "../dom/tremolotwochord.h"
 
@@ -47,6 +48,17 @@ void Skyline::add(const ShapeElement& r)
     if (item && item->isStem()) {
         Chord* chord = toStem(item)->chord();
         if (chord) {
+            if (chord->hasCrossStaffNotes()) {
+                const staff_idx_t chordStaff = chord->vStaffIdx();
+                for (const Note* note : chord->notes()) {
+                    const staff_idx_t noteStaff = note->vStaffIdx();
+                    if (noteStaff < chordStaff) {
+                        crossNorth = true;
+                    } else if (noteStaff > chordStaff) {
+                        crossSouth = true;
+                    }
+                }
+            }
             Beam* beam = chord->beam();
             TremoloTwoChord* tremolo = chord->tremoloTwoChord();
             bool isCross = (beam && beam->cross())

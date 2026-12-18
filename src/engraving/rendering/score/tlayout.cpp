@@ -5578,7 +5578,7 @@ void TLayout::layoutStem(const Stem* item, Stem::LayoutData* ldata, const Layout
                 y1 = note->stemDownNW().y();
             }
 
-            ldata->setPosY(note->ldata()->pos().y());
+            ldata->setPosY(note->ldata()->pos().y() + item->chord()->staffYDelta(note->vStaffIdx()));
         }
 
         const Hook* hook = item->chord()->hook();
