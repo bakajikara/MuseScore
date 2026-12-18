@@ -55,6 +55,7 @@ public:
     static bool measureMayHaveBeamsJoinedIntoNext(const Measure* measure);
     static void breakCrossMeasureBeams(Measure* measure, LayoutContext& ctx);
     static void layoutNonCrossBeams(ChordRest* cr, LayoutContext& ctx);
+    static void layoutSystem(System* system, LayoutContext& ctx, bool crossStaffOnly = false);
     static void verticalAdjustBeamedRests(Rest* rest, Beam* beam, LayoutContext& ctx);
     static void checkCrossPosAndStemConsistency(Beam* beam, LayoutContext& ctx);
 

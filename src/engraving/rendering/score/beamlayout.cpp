@@ -43,6 +43,7 @@
 #include "dom/tuplet.h"
 #include "dom/utils.h"
 #include "dom/note.h"
+#include "dom/page.h"
 
 #include "layoutcontext.h"
 #include "tlayout.h"
@@ -56,6 +57,320 @@
 using namespace mu::engraving;
 using namespace mu::engraving::rendering::score;
 
+namespace {
+struct BeamSystemGroup {
+    System* system = nullptr;
+    std::vector<ChordRest*> chordRests;
+    size_t firstGlobalIndex = 0;
+};
+
+static double endingXForOpenEndedBeam(const Measure* measure, staff_idx_t staffIdx)
+{
+    double endingX = measure->endingXForOpenEndedLines();
+    const SegmentType segmentTypesToAvoid = SegmentType::TimeSigTypes | SegmentType::KeySigTypes | SegmentType::ClefTypes;
+
+    const Segment* endSegment = measure->findSegmentR(segmentTypesToAvoid, measure->ticks());
+    const EngravingItem* endItem = nullptr;
+    while (endSegment) {
+        if (endSegment->isType(segmentTypesToAvoid) && endSegment->enabled()) {
+            endItem = endSegment->element(staff2track(staffIdx));
+            if (endItem && endItem->visible() && endItem->addToSkyline()) {
+                break;
+            }
+        }
+        endSegment = endSegment->next();
+    }
+
+    if (!endSegment || !endItem) {
+        return endingX;
+    }
+
+    const double margin = endItem->style().styleAbsolute(Sid::lineEndToBarlineDistance);
+    const double itemLeftX = measure->x() + endSegment->x() + endItem->ldata()->shape().translated(endItem->pos()).left();
+
+    return std::min(endingX, itemLeftX - margin);
+}
+
+static int calcCrossingBeamLevels(const Beam* item, const std::vector<ChordRest*>& allElements, size_t boundaryIdx)
+{
+    if (boundaryIdx == 0 || boundaryIdx >= allElements.size()) {
+        return 0;
+    }
+
+    const bool isJianpu = item->onJianpuStaff();
+    size_t lastLeftIdx = boundaryIdx;
+    for (size_t i = boundaryIdx; i > 0; --i) {
+        ChordRest* cr = allElements[i - 1];
+        if (cr->isChord() || isJianpu) {
+            lastLeftIdx = i - 1;
+            break;
+        }
+    }
+
+    size_t firstRightIdx = allElements.size();
+    for (size_t i = boundaryIdx; i < allElements.size(); ++i) {
+        ChordRest* cr = allElements[i];
+        if (cr->isChord() || isJianpu) {
+            firstRightIdx = i;
+            break;
+        }
+    }
+
+    int leftBeams = 0;
+    if (lastLeftIdx < boundaryIdx) {
+        leftBeams = allElements[lastLeftIdx]->beams();
+    } else if (allElements[boundaryIdx - 1]->isRest()) {
+        leftBeams = std::max(1, allElements[boundaryIdx - 1]->beams());
+    }
+
+    int rightBeams = 0;
+    if (firstRightIdx < allElements.size()) {
+        rightBeams = allElements[firstRightIdx]->beams();
+    } else if (allElements[boundaryIdx]->isRest()) {
+        rightBeams = allElements[boundaryIdx]->beams();
+    }
+
+    int crossing = std::min(leftBeams, rightBeams);
+    if (crossing <= 0) {
+        return 0;
+    }
+
+    const size_t checkStart = (lastLeftIdx < boundaryIdx) ? (lastLeftIdx + 1) : boundaryIdx;
+    const size_t checkEnd = (firstRightIdx < allElements.size()) ? firstRightIdx : boundaryIdx;
+    for (size_t i = checkStart; i <= checkEnd && i < allElements.size(); ++i) {
+        const ChordRest* cur = allElements[i];
+        const ChordRest* prev = i > 0 ? allElements[i - 1] : nullptr;
+        bool b16 = false;
+        bool b32 = false;
+        item->calcBeamBreaks(cur, prev, 1, b16, b32);
+        if (b16) {
+            crossing = std::min(crossing, 1);
+        }
+        b16 = false;
+        b32 = false;
+        item->calcBeamBreaks(cur, prev, 2, b16, b32);
+        if (b32) {
+            crossing = std::min(crossing, 2);
+        }
+    }
+
+    return crossing;
+}
+
+static inline int computeSystemStemLengthAdjustmentSteps(const ChordRest* cr, bool isStartOrEnd, bool isAbove, bool frenchStyleBeams,
+                                                         int level, int beamsAbove, int beamsBelow)
+{
+    if (isAbove == cr->up()) {
+        if (!frenchStyleBeams || isStartOrEnd) {
+            return level - (isAbove ? beamsBelow : beamsAbove);
+        }
+    } else {
+        if (frenchStyleBeams && !isStartOrEnd) {
+            return (isAbove ? beamsBelow : beamsAbove) - level;
+        }
+    }
+
+    return 0;
+}
+
+static void createSystemBeamBar(Beam* item, BeamSegment* sysSeg, ChordRest* startCr, ChordRest* endCr,
+                                bool startAtLeftBoundary, bool endAtRightBoundary, int level, bool frenchStyleBeams,
+                                double sysOffsetX, double totalWidth)
+{
+    const bool isFirstSubgroup = !startAtLeftBoundary && startCr && startCr == item->elements().front();
+    const bool isLastSubgroup = !endAtRightBoundary && endCr && endCr == item->elements().back();
+    const bool firstUp = startCr ? startCr->up() : item->up();
+    const bool lastUp = endCr ? endCr->up() : item->up();
+    bool overallUp = item->up();
+    if (isFirstSubgroup == isLastSubgroup) {
+        if (firstUp == lastUp) {
+            overallUp = firstUp;
+        } else if (startCr && endCr) {
+            int upStems = 0;
+            int downStems = 0;
+            for (ChordRest* cr : sysSeg->elements()) {
+                if (!cr->isChord() || cr->tick() < startCr->tick()) {
+                    continue;
+                }
+                if (cr->tick() > endCr->tick()) {
+                    break;
+                }
+                ++(toChord(cr)->up() ? upStems : downStems);
+                if (cr == endCr) {
+                    break;
+                }
+            }
+            if (upStems != downStems) {
+                overallUp = upStems > downStems;
+            }
+        }
+    } else if (isFirstSubgroup) {
+        overallUp = lastUp;
+    } else if (isLastSubgroup) {
+        overallUp = firstUp;
+    }
+
+    const double startX = startAtLeftBoundary
+                          ? sysSeg->startAnchor().x()
+                          : BeamTremoloLayout::chordBeamAnchorX(item->ldata(), startCr, ChordBeamAnchorType::Start);
+    const double endX = endAtRightBoundary
+                        ? sysSeg->endAnchor().x()
+                        : BeamTremoloLayout::chordBeamAnchorX(item->ldata(), endCr, ChordBeamAnchorType::End);
+
+    const double originY = sysSeg->pagePos().y();
+    double startY = sysSeg->slope() * (startX - sysSeg->startAnchor().x()) + sysSeg->startAnchor().y() - originY;
+    double endY = sysSeg->slope() * (endX - sysSeg->startAnchor().x()) + sysSeg->startAnchor().y() - originY;
+
+    const Fraction segStartTick = startAtLeftBoundary
+                                  ? sysSeg->elements().front()->tick()
+                                  : (startCr ? startCr->tick() : sysSeg->elements().front()->tick());
+    const Fraction segEndTick = endAtRightBoundary
+                                ? sysSeg->elements().back()->tick()
+                                : (endCr ? endCr->tick() : sysSeg->elements().back()->tick());
+
+    int beamsBelow = 0;
+    int beamsAbove = 0;
+
+    if (level != 0) {
+        for (const BeamLineSegment* beam : sysSeg->beamLineSegments()) {
+            if (beam->level == 0 || beam->endTick < segStartTick || beam->startTick > segEndTick) {
+                continue;
+            }
+            ++(beam->above ? beamsAbove : beamsBelow);
+        }
+
+        const int upValue = (overallUp || item->onJianpuStaff()) ? -1 : 1;
+        const int extraBeamAdjust = overallUp ? beamsAbove : beamsBelow;
+        const double verticalOffset = item->beamDist() * (level - extraBeamAdjust) * upValue;
+
+        if (muse::RealIsEqual(item->growLeft(), item->growRight())) {
+            startY -= verticalOffset * item->growLeft();
+            endY -= verticalOffset * item->growLeft();
+        } else {
+            const double startProp = (sysOffsetX + (startX - sysSeg->startAnchor().x())) / totalWidth;
+            const double endProp = (sysOffsetX + (endX - sysSeg->startAnchor().x())) / totalWidth;
+            const double grow1 = startProp * (item->growRight() - item->growLeft()) + item->growLeft();
+            const double grow2 = endProp * (item->growRight() - item->growLeft()) + item->growLeft();
+            startY -= verticalOffset * grow1;
+            endY -= verticalOffset * grow2;
+        }
+    }
+
+    BeamLineSegment* b = new BeamLineSegment(sysSeg);
+    b->above = !overallUp;
+    b->level = level;
+    b->line = LineF(startX, startY, endX, endY);
+    b->startTick = segStartTick;
+    b->endTick = segEndTick;
+    sysSeg->beamLineSegments().push_back(b);
+
+    if (level > 0) {
+        ++(b->above ? beamsAbove : beamsBelow);
+    }
+
+    for (ChordRest* cr : sysSeg->elements()) {
+        if (!cr->isChord() || cr->tick() < segStartTick) {
+            continue;
+        }
+        if (cr->tick() > segEndTick) {
+            break;
+        }
+
+        Chord* chord = toChord(cr);
+        if (!chord->stem()) {
+            continue;
+        }
+
+        const double _up = chord->up() ? -1.0 : 1.0;
+
+        if (level == 0) {
+            BeamTremoloLayout::extendStem(item->ldata(), chord, 0.0);
+            chord->stem()->mutldata()->beamCorrection = _up * item->beamWidth() / 2;
+        } else {
+            const bool isStartOrEnd = (!startAtLeftBoundary && cr == startCr) || (!endAtRightBoundary && cr == endCr);
+            const int visualAdjSteps = computeSystemStemLengthAdjustmentSteps(cr, isStartOrEnd, b->above, frenchStyleBeams,
+                                                                              level, beamsAbove, beamsBelow);
+            if (visualAdjSteps != 0) {
+                double grow = item->growLeft();
+                if (!muse::RealIsEqual(item->growLeft(), item->growRight())) {
+                    const double anchorX = BeamTremoloLayout::chordBeamAnchorX(item->ldata(), chord, ChordBeamAnchorType::Middle);
+                    const double prop = (sysOffsetX + (anchorX - sysSeg->startAnchor().x())) / totalWidth;
+                    grow = prop * (item->growRight() - item->growLeft()) + item->growLeft();
+                }
+
+                const double visualAdj = grow * visualAdjSteps * item->beamDist();
+
+                if (frenchStyleBeams) {
+                    const int bboxAdjSteps = computeSystemStemLengthAdjustmentSteps(cr, isStartOrEnd, b->above,
+                                                                                    /*frenchStyleBeams*/ false,
+                                                                                    level, beamsAbove, beamsBelow);
+                    chord->stem()->mutldata()->beamCorrection = _up * item->beamWidth() / 2 + _up * grow
+                                                                * (bboxAdjSteps - visualAdjSteps)
+                                                                * item->beamDist();
+                }
+                BeamTremoloLayout::extendStem(item->ldata(), chord, visualAdj);
+            }
+        }
+    }
+}
+
+static void createSystemBeamlet(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx, ChordRest* cr,
+                                bool isBefore, int level, double sysOffsetX, double totalWidth)
+{
+    if (item->onJianpuStaff()) {
+        createSystemBeamBar(item, sysSeg, cr, cr, false, false, level, ctx.conf().styleB(Sid::frenchStyleBeams),
+                            sysOffsetX, totalWidth);
+        return;
+    }
+
+    const double startX = BeamTremoloLayout::chordBeamAnchorX(item->ldata(), cr,
+                                                              isBefore ? ChordBeamAnchorType::End : ChordBeamAnchorType::Start);
+    const double beamletLength = ctx.conf().styleAbsolute(Sid::beamMinLen) * cr->mag();
+    const double endX = startX + (isBefore ? -beamletLength : beamletLength);
+
+    const double originY = sysSeg->pagePos().y();
+    double startY = sysSeg->slope() * (startX - sysSeg->startAnchor().x()) + sysSeg->startAnchor().y() - originY;
+    double endY = sysSeg->slope() * (endX - startX) + startY;
+
+    int extraBeamAdjust = 0;
+    for (const BeamLineSegment* beam : sysSeg->beamLineSegments()) {
+        if (beam->level == 0 || beam->line.x2() < std::min(startX, endX) || beam->line.x1() > std::max(startX, endX)) {
+            continue;
+        }
+        if (cr->up() == beam->above) {
+            ++extraBeamAdjust;
+        }
+    }
+
+    const int upValue = (cr->up() || item->onJianpuStaff()) ? -1 : 1;
+    const double verticalOffset = item->beamDist() * (level - extraBeamAdjust) * upValue;
+
+    if (muse::RealIsEqual(item->growLeft(), item->growRight())) {
+        startY -= verticalOffset * item->growLeft();
+        endY -= verticalOffset * item->growLeft();
+    } else {
+        const double startProp = (sysOffsetX + (startX - sysSeg->startAnchor().x())) / totalWidth;
+        const double endProp = (sysOffsetX + (endX - sysSeg->startAnchor().x())) / totalWidth;
+        const double grow1 = startProp * (item->growRight() - item->growLeft()) + item->growLeft();
+        const double grow2 = endProp * (item->growRight() - item->growLeft()) + item->growLeft();
+        startY -= verticalOffset * grow1;
+        endY -= verticalOffset * grow2;
+    }
+
+    BeamLineSegment* b = new BeamLineSegment(sysSeg);
+    b->above = !cr->up();
+    b->level = level;
+    b->line = LineF(startX, startY, endX, endY);
+    b->isBeamlet = true;
+    b->isBefore = isBefore;
+    cr->setBeamlet(b);
+
+    ChordLayout::fillShape(cr, cr->mutldata(), ctx.conf());
+    cr->segment()->createShape(cr->vStaffIdx());
+    sysSeg->beamLineSegments().push_back(b);
+}
+} // namespace
+
 void BeamLayout::layout(Beam* item, const LayoutContext& ctx)
 {
     TRACEFUNC;
@@ -67,51 +382,416 @@ void BeamLayout::layout(Beam* item, const LayoutContext& ctx)
               [](const ChordRest* a, const ChordRest* b) -> bool {
         return a->tick() < b->tick();
     });
-    System* system = item->system();
 
-    std::vector<ChordRest*> crl;
-
-    size_t n = 0;
-    for (ChordRest* cr : item->elements()) {
-        auto newSystem = cr->measure()->system();
-        if (newSystem && newSystem != system) {
-            SpannerSegmentType st;
-            if (n == 0) {
-                st = SpannerSegmentType::BEGIN;
-            } else {
-                st = SpannerSegmentType::MIDDLE;
-            }
-            ++n;
-            if (item->beamFragments().size() < n) {
-                item->beamFragments().push_back(new BeamFragment);
-            }
-            layout2(item, ctx, crl, st, static_cast<int>(n) - 1);
-            crl.clear();
-            system = cr->measure()->system();
+    std::vector<BeamSystemGroup> groups;
+    bool hasValidSystem = false;
+    for (size_t i = 0; i < item->elements().size(); ++i) {
+        ChordRest* cr = item->elements()[i];
+        System* crSys = cr->measure() ? cr->measure()->system() : nullptr;
+        if (crSys) {
+            hasValidSystem = true;
         }
-        crl.push_back(cr);
+        if (groups.empty() || groups.back().system != crSys) {
+            groups.push_back(BeamSystemGroup{ crSys, {}, i });
+        }
+        groups.back().chordRests.push_back(cr);
     }
 
-    Shape beamShape(Shape::Type::Composite);
+    if (groups.size() > 1 && hasValidSystem) {
+        const std::vector<ChordRest*>& allElements = item->elements();
+        const size_t numGroups = groups.size();
+        const bool isJianpuStaff = item->onJianpuStaff();
 
-    if (!crl.empty()) {
-        SpannerSegmentType st;
-        if (n == 0) {
-            st = SpannerSegmentType::SINGLE;
-        } else {
-            st = SpannerSegmentType::END;
+        bool hasAnyChord = false;
+        for (ChordRest* cr : allElements) {
+            if (cr->isChord() || isJianpuStaff) {
+                hasAnyChord = true;
+                if (cr->isChord()) {
+                    ChordLayout::layoutStem(toChord(cr), ctx);
+                }
+            }
         }
-        if (item->beamFragments().size() < (n + 1)) {
+        if (!hasAnyChord) {
+            return;
+        }
+
+        item->clearBeamLineSegments();
+
+        item->setBeamSpacing(ctx.conf().styleB(Sid::useWideBeams) ? 4 : 3);
+        item->setBeamDist((item->beamSpacing() / 4.0) * item->spatium() * item->mag());
+        item->setBeamWidth(item->absoluteFromSpatium(ctx.conf().styleS(Sid::beamWidth)) * item->mag());
+
+        double graceScale = 1.0;
+        if (item->isGrace()) {
+            graceScale = ctx.conf().styleD(Sid::graceNoteMag);
+            item->setBeamDist(item->beamDist() * graceScale);
+            item->setBeamWidth(item->beamWidth() * graceScale);
+        }
+
+        if (isJianpuStaff) {
+            item->setBeamWidth(ctx.conf().styleAbsolute(Sid::jianpuDiminutionBeamThickness) * item->mag() * graceScale);
+            item->setBeamDist(ctx.conf().styleAbsolute(Sid::jianpuDiminutionBeamDistance) * item->mag() * graceScale);
+        }
+
+        const int fragmentIndex = item->directionIdx();
+        const bool hadSingleUserFragment = item->userModified() && item->beamFragments().size() == 1;
+        const double origUserPy1 = hadSingleUserFragment ? item->beamFragments()[0]->py1[fragmentIndex] : 0.0;
+        const double origUserPy2 = hadSingleUserFragment ? item->beamFragments()[0]->py2[fragmentIndex] : 0.0;
+
+        while (item->beamFragments().size() < numGroups) {
             item->beamFragments().push_back(new BeamFragment);
         }
-        layout2(item, ctx, crl, st, static_cast<int>(n));
 
-        for (const BeamLineSegment* bs : item->beamLineSegments()) {
-            beamShape.add(bs->shape());
+        // Build unified virtual continuous X coordinates across all spanned systems
+        std::vector<double> segStartX(numGroups, 0.0);
+        std::vector<double> segEndX(numGroups, 0.0);
+        std::vector<double> sysOffsetX(numGroups, 0.0);
+        std::vector<double> groupWidth(numGroups, 0.0);
+        std::unordered_map<const ChordRest*, BeamBase::LayoutData::VirtualChordX> virtualAnchorX;
+
+        const double spatium = item->spatium();
+        double cursorX = 0.0;
+
+        BeamTremoloLayout::setupLData(item, ldata, ctx);
+        ldata->beamDist = item->beamDist();
+        ldata->beamWidth = item->beamWidth();
+
+        for (size_t k = 0; k < numGroups; ++k) {
+            const BeamSystemGroup& grp = groups[k];
+            const bool hasIncoming = k > 0;
+            const bool hasOutgoing = k + 1 < numGroups;
+            sysOffsetX[k] = cursorX;
+
+            if (grp.system) {
+                ldata->hasOriginPagePos = true;
+                ldata->originPagePos = PointF(grp.system->pagePos().x(), grp.system->staffYpage(item->staffIdx()));
+                ldata->virtualAnchorX = nullptr;
+
+                const double firstStartX = BeamTremoloLayout::chordBeamAnchorX(ldata, grp.chordRests.front(), ChordBeamAnchorType::Start);
+                const double lastEndX = BeamTremoloLayout::chordBeamAnchorX(ldata, grp.chordRests.back(), ChordBeamAnchorType::End);
+
+                if (hasIncoming) {
+                    const double incomingX = grp.system->firstNoteRestSegmentX(true);
+                    segStartX[k] = std::min(incomingX, firstStartX);
+                } else {
+                    segStartX[k] = firstStartX;
+                }
+
+                if (hasOutgoing) {
+                    const Measure* lastM = grp.system->lastMeasure();
+                    const double outgoingX = lastM ? endingXForOpenEndedBeam(lastM, item->staffIdx()) : lastEndX;
+                    segEndX[k] = std::max(outgoingX, lastEndX);
+                } else {
+                    segEndX[k] = lastEndX;
+                }
+
+                groupWidth[k] = std::max(segEndX[k] - segStartX[k], 0.5 * spatium);
+
+                for (ChordRest* cr : grp.chordRests) {
+                    const double sx = BeamTremoloLayout::chordBeamAnchorX(ldata, cr, ChordBeamAnchorType::Start);
+                    const double mx = BeamTremoloLayout::chordBeamAnchorX(ldata, cr, ChordBeamAnchorType::Middle);
+                    const double ex = BeamTremoloLayout::chordBeamAnchorX(ldata, cr, ChordBeamAnchorType::End);
+                    virtualAnchorX[cr] = {
+                        cursorX + (sx - segStartX[k]),
+                        cursorX + (mx - segStartX[k]),
+                        cursorX + (ex - segStartX[k])
+                    };
+                }
+            } else {
+                // Estimate width for systems not yet collected using segment width or rhythmic duration
+                double localX = hasIncoming ? 1.5 * spatium : 0.0;
+                for (size_t i = 0; i < grp.chordRests.size(); ++i) {
+                    ChordRest* cr = grp.chordRests[i];
+                    const double stemW = (cr->isChord() && toChord(cr)->stem()) ? toChord(cr)->stem()->lineWidthMag() : 0.0;
+                    virtualAnchorX[cr] = {
+                        cursorX + localX,
+                        cursorX + localX + 0.5 * stemW,
+                        cursorX + localX + stemW
+                    };
+                    if (i + 1 < grp.chordRests.size()) {
+                        double step = (cr->segment() && cr->segment()->width() > 0.5 * spatium)
+                                      ? cr->segment()->width()
+                                      : std::max(1.5, 2.5 * std::sqrt(cr->actualTicks().toDouble() / 0.125)) * spatium;
+                        localX += step;
+                    }
+                }
+                if (hasOutgoing) {
+                    localX += 1.5 * spatium;
+                }
+                groupWidth[k] = std::max(localX, 0.5 * spatium);
+            }
+
+            cursorX += groupWidth[k];
         }
-    }
 
-    ldata->setShape(beamShape);
+        const double totalWidth = std::max(cursorX, 0.5 * spatium);
+
+        // Compute one unbroken virtual beam line (globalY1, globalY2) relative to beam staff top line
+        if (!item->userModified()) {
+            double globalY1 = 0.0;
+            double globalY2 = 0.0;
+
+            BeamTremoloLayout::setupLData(item, ldata, ctx);
+            ldata->beamDist = item->beamDist();
+            ldata->beamWidth = item->beamWidth();
+            ldata->virtualAnchorX = &virtualAnchorX;
+            ldata->useStaffRelativeY = true;
+
+            if (isJianpuStaff) {
+                BeamTremoloLayout::calculateAnchors(item, ldata, ctx, allElements, item->notePositions());
+                globalY1 = ldata->startAnchor.y();
+                globalY2 = globalY1;
+            } else if (!item->isBesideTabStaff()) {
+                BeamTremoloLayout::calculateAnchors(item, ldata, ctx, allElements, item->notePositions());
+                globalY1 = ldata->startAnchor.y();
+                globalY2 = ldata->endAnchor.y();
+                item->setBeamDist(ldata->beamDist);
+            } else {
+                Chord* firstChord = nullptr;
+                for (ChordRest* cr : allElements) {
+                    if (cr->isChord()) {
+                        firstChord = toChord(cr);
+                        break;
+                    }
+                }
+                if (firstChord) {
+                    globalY1 = globalY2 = BeamTremoloLayout::chordBeamAnchorY(ldata, firstChord);
+                }
+            }
+
+            ldata->virtualAnchorX = nullptr;
+            ldata->useStaffRelativeY = false;
+            item->setSlope((globalY2 - globalY1) / totalWidth);
+
+            for (size_t k = 0; k < numGroups; ++k) {
+                const double tStart = sysOffsetX[k] / totalWidth;
+                const double tEnd = (sysOffsetX[k] + groupWidth[k]) / totalWidth;
+                item->beamFragments()[k]->py1[fragmentIndex] = globalY1 + tStart * (globalY2 - globalY1);
+                item->beamFragments()[k]->py2[fragmentIndex] = globalY1 + tEnd * (globalY2 - globalY1);
+            }
+        } else if (hadSingleUserFragment) {
+            for (size_t k = 0; k < numGroups; ++k) {
+                const double tStart = sysOffsetX[k] / totalWidth;
+                const double tEnd = (sysOffsetX[k] + groupWidth[k]) / totalWidth;
+                item->beamFragments()[k]->py1[fragmentIndex] = origUserPy1 + tStart * (origUserPy2 - origUserPy1);
+                item->beamFragments()[k]->py2[fragmentIndex] = origUserPy1 + tEnd * (origUserPy2 - origUserPy1);
+            }
+        }
+
+        // Compute crossing beam levels for each system boundary
+        std::vector<int> crossingLevels(numGroups - 1, 0);
+        for (size_t k = 0; k + 1 < numGroups; ++k) {
+            crossingLevels[k] = calcCrossingBeamLevels(item, allElements, groups[k + 1].firstGlobalIndex);
+        }
+
+        // Build per-system BeamSegments
+        item->ensureBeamSegments(numGroups);
+        const bool frenchStyleBeams = ctx.conf().styleB(Sid::frenchStyleBeams);
+
+        for (size_t k = 0; k < numGroups; ++k) {
+            const BeamSystemGroup& grp = groups[k];
+            BeamSegment* sysSeg = item->beamSegments()[k];
+            sysSeg->setFragmentIdx(k);
+            sysSeg->setTrack(item->track());
+            sysSeg->setStaffIdx(item->staffIdx());
+            sysSeg->setSegmentType(k == 0 ? SpannerSegmentType::BEGIN
+                                   : (k + 1 == numGroups ? SpannerSegmentType::END : SpannerSegmentType::MIDDLE));
+            sysSeg->elements() = grp.chordRests;
+            sysSeg->clearBeamLineSegments();
+            sysSeg->moveToSystem(grp.system);
+
+            if (!grp.system) {
+                continue;
+            }
+
+            double y1 = item->beamFragments()[k]->py1[fragmentIndex];
+            double y2 = item->beamFragments()[k]->py2[fragmentIndex];
+            if (item->userModified() && ctx.conf().styleB(Sid::snapCustomBeamsToGrid)) {
+                const double quarterSpace = spatium / 4.0;
+                y1 = round(y1 / quarterSpace) * quarterSpace;
+                y2 = round(y2 / quarterSpace) * quarterSpace;
+            }
+
+            const double originY = sysSeg->pagePos().y();
+            sysSeg->setStartAnchor(PointF(segStartX[k], y1 + originY));
+            sysSeg->setEndAnchor(PointF(segEndX[k], y2 + originY));
+            const double dx = segEndX[k] - segStartX[k];
+            const double segSlope = (std::abs(dx) < 0.5 * spatium) ? 0.0 : (y2 - y1) / dx;
+            sysSeg->setSlope(segSlope);
+
+            BeamTremoloLayout::setupLData(item, ldata, ctx);
+            ldata->hasOriginPagePos = true;
+            ldata->originPagePos = sysSeg->pagePos();
+            ldata->setAnchors(sysSeg->startAnchor(), sysSeg->endAnchor());
+            ldata->slope = segSlope;
+            ldata->beamDist = item->beamDist();
+            ldata->beamWidth = item->beamWidth();
+
+            const int incomingLevels = k > 0 ? crossingLevels[k - 1] : 0;
+            const int outgoingLevels = (k + 1 < numGroups) ? crossingLevels[k] : 0;
+
+            int level = 0;
+            bool levelHasBeam = false;
+            constexpr size_t noLastChord = std::numeric_limits<size_t>::max();
+            const size_t numCr = grp.chordRests.size();
+
+            do {
+                levelHasBeam = (level < incomingLevels) || (level < outgoingLevels);
+                ChordRest* startCr = nullptr;
+                ChordRest* endCr = nullptr;
+                bool segStartsAtLeft = (level < incomingLevels);
+                bool breakBeam = false;
+                bool previousBreak16 = false;
+                bool previousBreak32 = false;
+                size_t lastChordIndex = noLastChord;
+
+                for (size_t i = 0; i < numCr; ++i) {
+                    ChordRest* chordRest = grp.chordRests[i];
+                    const size_t globalIdx = grp.firstGlobalIndex + i;
+                    ChordRest* prevChordRest = globalIdx > 0 ? allElements[globalIdx - 1] : nullptr;
+
+                    if (level < chordRest->beams() && (!chordRest->isRest() || isJianpuStaff)) {
+                        levelHasBeam = true;
+                    }
+
+                    bool isBroken16 = false;
+                    bool isBroken32 = false;
+                    item->calcBeamBreaks(chordRest, prevChordRest, level, isBroken16, isBroken32);
+                    breakBeam = isBroken16 || isBroken32;
+
+                    bool skipRest = false;
+                    const BeamMode beamMode = chordRest->beamMode();
+                    if (chordRest->isRest() && level >= chordRest->beams()
+                        && (beamMode == BeamMode::MID || beamMode == BeamMode::BEGIN16 || beamMode == BeamMode::BEGIN32)) {
+                        size_t prevGlobalChord = globalIdx;
+                        while (prevGlobalChord > 0 && allElements[prevGlobalChord - 1]->isRest()) {
+                            --prevGlobalChord;
+                        }
+                        size_t nextGlobalChord = globalIdx + 1;
+                        while (nextGlobalChord < allElements.size() && allElements[nextGlobalChord]->isRest()) {
+                            ++nextGlobalChord;
+                        }
+                        if (prevGlobalChord > 0 && nextGlobalChord < allElements.size()) {
+                            const Chord* prevC = toChord(allElements[prevGlobalChord - 1]);
+                            const Chord* nextC = toChord(allElements[nextGlobalChord]);
+                            if (level < prevC->beams() && level < nextC->beams()) {
+                                skipRest = (isBroken16 && level < 1) || (isBroken32 && level < 2) || (!isBroken16 && !isBroken32);
+                            }
+                        }
+                    }
+
+                    if ((level < chordRest->beams() && !breakBeam) || skipRest) {
+                        endCr = chordRest;
+                        if (!startCr || (!segStartsAtLeft && startCr->isRest() && startCr != allElements.front())) {
+                            startCr = chordRest;
+                        }
+                    } else if (level >= chordRest->beams() && chordRest->isRest() && !breakBeam) {
+                        continue;
+                    } else {
+                        if (lastChordIndex < numCr && (chordRest->isRest() || (endCr && endCr->isRest()))) {
+                            ChordRest* lastCr = grp.chordRests[lastChordIndex];
+                            if (lastCr && startCr && lastCr->tick() >= startCr->tick()) {
+                                endCr = lastCr;
+                                lastChordIndex = noLastChord;
+                            }
+                        }
+                        if (segStartsAtLeft && endCr) {
+                            createSystemBeamBar(item, sysSeg, startCr, endCr, true, false, level, frenchStyleBeams,
+                                                sysOffsetX[k], totalWidth);
+                            segStartsAtLeft = false;
+                        } else if (startCr && endCr && levelHasBeam) {
+                            if (startCr == endCr && startCr->isChord()) {
+                                const int gIdx = static_cast<int>(muse::indexOf(allElements, startCr));
+                                const bool isBeamletBefore = calcIsBeamletBefore(item, toChord(startCr), gIdx, level,
+                                                                                 previousBreak16, previousBreak32);
+                                createSystemBeamlet(item, sysSeg, ctx, toChord(startCr), isBeamletBefore, level,
+                                                    sysOffsetX[k], totalWidth);
+                            } else if (startCr != endCr) {
+                                createSystemBeamBar(item, sysSeg, startCr, endCr, false, false, level, frenchStyleBeams,
+                                                    sysOffsetX[k], totalWidth);
+                            }
+                        }
+                        const bool setCr = chordRest && chordRest->isChord() && breakBeam && level < chordRest->beams();
+                        startCr = setCr ? chordRest : nullptr;
+                        endCr = setCr ? chordRest : nullptr;
+                    }
+
+                    previousBreak16 = isBroken16;
+                    previousBreak32 = isBroken32;
+                    if (chordRest && chordRest->isChord()) {
+                        lastChordIndex = i;
+                    }
+                }
+
+                const bool endsAtRight = (level < outgoingLevels);
+                if (segStartsAtLeft || endsAtRight) {
+                    if (segStartsAtLeft || startCr || endsAtRight) {
+                        createSystemBeamBar(item, sysSeg, startCr, endCr, segStartsAtLeft, endsAtRight, level, frenchStyleBeams,
+                                            sysOffsetX[k], totalWidth);
+                    }
+                } else if (startCr && (endCr || breakBeam)) {
+                    if ((startCr == endCr || !endCr) && startCr->isChord()) {
+                        bool isBefore = false;
+                        if (startCr == allElements.front()) {
+                            isBefore = false;
+                        } else if (startCr == allElements.back()) {
+                            isBefore = true;
+                        } else if (numCr == 1) {
+                            isBefore = incomingLevels > 0 && outgoingLevels == 0;
+                        } else {
+                            const int gIdx = static_cast<int>(muse::indexOf(allElements, startCr));
+                            isBefore = calcIsBeamletBefore(item, toChord(startCr), gIdx, level, previousBreak16, previousBreak32);
+                        }
+                        createSystemBeamlet(item, sysSeg, ctx, toChord(startCr), isBefore, level,
+                                            sysOffsetX[k], totalWidth);
+                    } else {
+                        createSystemBeamBar(item, sysSeg, startCr, endCr, false, false, level, frenchStyleBeams,
+                                            sysOffsetX[k], totalWidth);
+                    }
+                }
+
+                ++level;
+            } while (levelHasBeam);
+
+            Shape segShape(Shape::Type::Composite);
+            for (const BeamLineSegment* bs : sysSeg->beamLineSegments()) {
+                segShape.add(bs->shape());
+            }
+            sysSeg->mutldata()->setShape(segShape);
+
+            if (k == 0) {
+                item->setStartAnchor(sysSeg->startAnchor());
+                item->setEndAnchor(sysSeg->endAnchor());
+                ldata->setShape(segShape);
+            }
+
+            if (Page* page = grp.system->page()) {
+                page->invalidateBspTree();
+            }
+        }
+
+        ldata->hasOriginPagePos = false;
+        setTremAnchors(item, ctx);
+    } else {
+        if (item->isCrossSystem()) {
+            item->detachBeamSegments();
+        }
+
+        Shape beamShape(Shape::Type::Composite);
+
+        if (!item->elements().empty()) {
+            if (item->beamFragments().empty()) {
+                item->beamFragments().push_back(new BeamFragment);
+            }
+            layout2(item, ctx, item->elements(), SpannerSegmentType::SINGLE, 0);
+
+            for (const BeamLineSegment* bs : item->beamLineSegments()) {
+                beamShape.add(bs->shape());
+            }
+        }
+
+        ldata->setShape(beamShape);
+    }
 
     // The beam may have changed shape. one-note trems within this beam need to be layed out here
     for (ChordRest* cr : item->elements()) {
@@ -448,14 +1128,22 @@ bool BeamLayout::isStartOfCrossBeam(ChordRest* cr)
 
 void BeamLayout::restoreBeams(Measure* m, LayoutContext& ctx)
 {
+    std::set<Beam*> restoredBeams;
     for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
         for (EngravingItem* e : s->elist()) {
             if (e && e->isChordRest()) {
                 ChordRest* cr = toChordRest(e);
                 Beam* b = cr->beam();
-                if (b && !b->elements().empty() && b->elements().front() == cr) {
+                if (b && !b->elements().empty() && (b->elements().front() == cr || b->isCrossSystem())
+                    && restoredBeams.insert(b).second) {
                     TLayout::layoutBeam(b, ctx);
-                    b->addSkyline(m->system()->staff(b->staffIdx())->skyline());
+                    if (b->isCrossSystem()) {
+                        if (const BeamSegment* sysSeg = b->beamSegmentForSystem(m->system())) {
+                            sysSeg->addSkyline(m->system()->staff(sysSeg->staffIdx())->skyline());
+                        }
+                    } else {
+                        b->addSkyline(m->system()->staff(b->staffIdx())->skyline());
+                    }
                 }
             }
         }
@@ -542,6 +1230,10 @@ void BeamLayout::breakCrossMeasureBeams(Measure* measure, LayoutContext& ctx)
         Beam* beam = cr->beam();
         if (!beam || beam->elements().front()->measure() == next) {   // no beam or not cross-measure beam
             continue;
+        }
+
+        if (beam->isCrossSystem()) {
+            beam->detachBeamSegments();
         }
 
         std::vector<ChordRest*> mElements;
@@ -895,6 +1587,106 @@ void BeamLayout::layoutNonCrossBeams(ChordRest* cr, LayoutContext& ctx)
     }
 }
 
+void BeamLayout::layoutSystem(System* system, LayoutContext& ctx, bool crossStaffOnly)
+{
+    if (!system) {
+        return;
+    }
+
+    std::vector<Beam*> beamsToLayout;
+    std::set<Beam*> seenBeams;
+
+    auto collectBeam = [&](ChordRest* cr) {
+        if (!cr) {
+            return;
+        }
+        if (cr->isChord()) {
+            for (Chord* grace : toChord(cr)->graceNotes()) {
+                Beam* gb = grace->beam();
+                if (!gb || gb->elements().empty()) {
+                    continue;
+                }
+                if (gb->cross() != crossStaffOnly) {
+                    continue;
+                }
+                if (seenBeams.insert(gb).second) {
+                    beamsToLayout.push_back(gb);
+                }
+            }
+        }
+        Beam* b = cr->beam();
+        if (!b || b->elements().empty()) {
+            return;
+        }
+        if (b->cross() != crossStaffOnly) {
+            return;
+        }
+        if (seenBeams.insert(b).second) {
+            beamsToLayout.push_back(b);
+        }
+    };
+
+    for (MeasureBase* mb : system->measures()) {
+        if (!mb->isMeasure()) {
+            continue;
+        }
+        if (ctx.conf().isLinearMode() && (mb->tick() < ctx.state().startTick() || mb->tick() > ctx.state().endTick())) {
+            continue;
+        }
+        Measure* measure = toMeasure(mb);
+        for (Segment& seg : measure->segments()) {
+            if (!seg.isChordRestType()) {
+                continue;
+            }
+            for (EngravingItem* item : seg.elist()) {
+                if (item && item->isChordRest()) {
+                    collectBeam(toChordRest(item));
+                }
+            }
+        }
+    }
+
+    for (Beam* beam : beamsToLayout) {
+        TLayout::layoutBeam(beam, ctx);
+
+        if (crossStaffOnly) {
+            checkCrossPosAndStemConsistency(beam, ctx);
+        }
+
+        if (!beam->tremAnchors().empty()) {
+            for (ChordRest* beamCr : beam->elements()) {
+                if (!beamCr->isChord()) {
+                    continue;
+                }
+                Chord* c = toChord(beamCr);
+                if (c->tremoloTwoChord()) {
+                    TremoloLayout::layout(c->tremoloTwoChord(), ctx);
+                }
+            }
+        }
+
+        if (!crossStaffOnly && !beam->onJianpuStaff()) {
+            for (ChordRest* beamCR : beam->elements()) {
+                if (beamCR->isRest() && beamCR->vStaffIdx() == beam->staffIdx()
+                    && beamCR->measure() && beamCR->measure()->system() == system) {
+                    verticalAdjustBeamedRests(toRest(beamCR), beam, ctx);
+                }
+            }
+        }
+
+        // Keep skylines of previously laid-out systems updated when a cross-system beam finalizes on a later system
+        if (beam->isCrossSystem() && !beam->cross()) {
+            for (size_t i = 0; i < beam->activeBeamSegmentCount() && i < beam->beamSegments().size(); ++i) {
+                BeamSegment* seg = beam->beamSegments()[i];
+                System* segSys = seg->system();
+                if (segSys && segSys != system && seg->staffIdx() < segSys->staves().size()) {
+                    seg->addSkyline(segSys->staff(seg->staffIdx())->skyline());
+                }
+            }
+        }
+    }
+}
+
 void BeamLayout::verticalAdjustBeamedRests(Rest* rest, Beam* beam, LayoutContext& ctx)
 {
     const double spatium = rest->spatium();
@@ -912,7 +1704,11 @@ void BeamLayout::verticalAdjustBeamedRests(Rest* rest, Beam* beam, LayoutContext
         restToBeamPadding = 0.35 * spatium;
     }
 
-    const Shape beamShape = beam->shape().translate(beam->pagePos());
+    const BeamSegment* sysSeg = beam->isCrossSystem() && rest->measure()
+                                      ? beam->beamSegmentForSystem(rest->measure()->system())
+                                      : nullptr;
+    const Shape beamShape = sysSeg ? sysSeg->shape().translate(sysSeg->pagePos())
+                                   : beam->shape().translate(beam->pagePos());
     const Shape restShape = rest->shape().translate(rest->pagePos() - rest->offset());
     const double minBeamToRestXDist = up && firstRest ? 0.1 * spatium : 0.0;
 
@@ -1492,17 +2288,27 @@ void BeamLayout::setTremAnchors(Beam* item, const LayoutContext& ctx)
             double scale = t->spatium() * t->mag();
 
             // find the left-side anchor
-            double width = item->endAnchor().x() - item->startAnchor().x();
-            double height = item->endAnchor().y() - item->startAnchor().y();
-            double x = chordBeamAnchor(item, c, ChordBeamAnchorType::Middle).x();
-            double proportionAlongX = (x - item->startAnchor().x()) / width;
-            double y = item->startAnchor().y() + (proportionAlongX * height);
+            PointF beamStart = item->startAnchor();
+            PointF beamEnd = item->endAnchor();
+            double originOffsetX = 0.0;
+            if (item->isCrossSystem() && c->measure()) {
+                if (const BeamSegment* sysSeg = item->beamSegmentForSystem(c->measure()->system())) {
+                    beamStart = sysSeg->startAnchor();
+                    beamEnd = sysSeg->endAnchor();
+                    originOffsetX = item->pagePos().x() - sysSeg->pagePos().x();
+                }
+            }
+            double width = beamEnd.x() - beamStart.x();
+            double height = beamEnd.y() - beamStart.y();
+            double x = chordBeamAnchor(item, c, ChordBeamAnchorType::Middle).x() + originOffsetX;
+            double proportionAlongX = muse::RealIsNull(width) ? 0.0 : (x - beamStart.x()) / width;
+            double y = beamStart.y() + (proportionAlongX * height);
             y += regularBeams * (ctx.conf().styleB(Sid::useWideBeams) ? 1.0 : 0.75) * scale * (tremUp ? 1. : -1.);
             tremAnchor.y1 = y;
             // find the right-side anchor
-            x = chordBeamAnchor(item, t->chord2(), ChordBeamAnchorType::Middle).x();
-            proportionAlongX = (x - item->startAnchor().x()) / width;
-            y = item->startAnchor().y() + (proportionAlongX * height);
+            x = chordBeamAnchor(item, t->chord2(), ChordBeamAnchorType::Middle).x() + originOffsetX;
+            proportionAlongX = muse::RealIsNull(width) ? 0.0 : (x - beamStart.x()) / width;
+            y = beamStart.y() + (proportionAlongX * height);
             y += regularBeams * (ctx.conf().styleB(Sid::useWideBeams) ? 1.0 : 0.75) * scale * (tremUp ? 1. : -1.);
             tremAnchor.y2 = y;
             item->tremAnchors().push_back(tremAnchor);

@@ -84,6 +84,10 @@ void BeamTremoloLayout::setupLData(const BeamBase* item, BeamBase::LayoutData* l
     const StaffType* staffType = item->staffType();
     ldata->tab = (staffType && staffType->isTabStaff()) ? staffType : nullptr;
     ldata->isBesideTabStaff = ldata->tab && !ldata->tab->stemless() && !ldata->tab->stemThrough();
+    ldata->hasOriginPagePos = false;
+    ldata->originPagePos = PointF();
+    ldata->virtualAnchorX = nullptr;
+    ldata->useStaffRelativeY = false;
 }
 
 int BeamTremoloLayout::minStemLength(const ChordRest* cr, const BeamBase::LayoutData* ldata)
@@ -120,6 +124,9 @@ void BeamTremoloLayout::offsetBeamToRemoveCollisions(const BeamBase* item, const
     // tolerance eliminates all possibilities of floating point rounding errors
     const double tolerance = ldata->beamWidth * 0.25 * (ldata->up ? -1 : 1);
     const bool isSmall = ldata->isGrace || ldata->mag() < 1.;
+    const PointF itemPagePos = ldata->useStaffRelativeY
+                               ? PointF(0.0, 0.0)
+                               : (ldata->hasOriginPagePos ? ldata->originPagePos : item->pagePos());
 
     double startY = (isStartDictator ? dictator : pointer) * ldata->spatium / 4 + tolerance;
     double endY = (isStartDictator ? pointer : dictator) * ldata->spatium / 4 + tolerance;
@@ -159,7 +166,7 @@ void BeamTremoloLayout::offsetBeamToRemoveCollisions(const BeamBase* item, const
             }
         }
 
-        PointF anchor = chordBeamAnchor(ldata, chordRest, ChordBeamAnchorType::Middle) - item->pagePos();
+        PointF anchor = chordBeamAnchor(ldata, chordRest, ChordBeamAnchorType::Middle) - itemPagePos;
 
         const int minLen = minStemLength(chordRest, ldata) - sameLineException;
 
@@ -185,8 +192,12 @@ void BeamTremoloLayout::offsetBeamToRemoveCollisions(const BeamBase* item, const
                                               || (!ldata->up && muse::RealIsEqualOrMore(desiredY, anchor.y() - reduction));
 
                 const Note* note = ldata->up ? toChord(chordRest)->downNote() : toChord(chordRest)->upNote();
+                const System* noteSys = chordRest->measure() ? chordRest->measure()->system() : nullptr;
+                const double noteRefY = (ldata->useStaffRelativeY && ldata->beam)
+                                        ? (noteSys ? noteSys->staffYpage(ldata->beam->staffIdx()) : 0.0)
+                                        : itemPagePos.y();
                 const double noteAnchor = (ldata->up ? note->stemUpSE().y() : note->stemDownNW().y()) + note->pagePos().y()
-                                          - item->pagePos().y();
+                                          - noteRefY;
                 // Resultant length in quarter spaces
                 const int desiredLen = std::abs(round((desiredY - noteAnchor) / ldata->spatium * 4)) + 1;
 
@@ -761,8 +772,11 @@ bool BeamTremoloLayout::calculateAnchors(const BeamBase* item, BeamBase::LayoutD
     const int interval = std::abs(startNote - endNote);
     const bool isStartDictator = ldata->up ? startPos < endPos : startPos > endPos;
     const double quarterSpace = ldata->spatium / 4;
-    PointF startAnchor = ldata->startAnchor - item->pagePos();
-    PointF endAnchor = ldata->endAnchor - item->pagePos();
+    const PointF itemPagePos = ldata->useStaffRelativeY
+                               ? PointF(0.0, 0.0)
+                               : (ldata->hasOriginPagePos ? ldata->originPagePos : item->pagePos());
+    PointF startAnchor = ldata->startAnchor - itemPagePos;
+    PointF endAnchor = ldata->endAnchor - itemPagePos;
     int dictator = round((isStartDictator ? startAnchor.y() : endAnchor.y()) / quarterSpace);
     int pointer = round((isStartDictator ? endAnchor.y() : startAnchor.y()) / quarterSpace);
 
@@ -822,8 +836,8 @@ bool BeamTremoloLayout::calculateAnchors(const BeamBase* item, BeamBase::LayoutD
         }
     }
 
-    ldata->startAnchor.setY(quarterSpace * (isStartDictator ? dictator : pointer) + item->pagePos().y());
-    ldata->endAnchor.setY(quarterSpace * (isStartDictator ? pointer : dictator) + item->pagePos().y());
+    ldata->startAnchor.setY(quarterSpace * (isStartDictator ? dictator : pointer) + itemPagePos.y());
+    ldata->endAnchor.setY(quarterSpace * (isStartDictator ? pointer : dictator) + itemPagePos.y());
 
     bool add8th = true;
     if (item->isType(ElementType::BEAM) && item_cast<const Beam*>(item)->userModified()) {
@@ -1026,9 +1040,25 @@ bool BeamTremoloLayout::calculateAnchorsCross(const BeamBase* item, BeamBase::La
             if (ldata->elements[0] == topFirst) {
                 yFirst = StemLayout::stemPos(topFirst).y();
                 yLast = StemLayout::stemPos(bottomFirst).y();
+                if (ldata->useStaffRelativeY && ldata->beam) {
+                    if (const System* s1 = topFirst->measure() ? topFirst->measure()->system() : nullptr) {
+                        yFirst -= s1->staffYpage(ldata->beam->staffIdx());
+                    }
+                    if (const System* s2 = bottomFirst->measure() ? bottomFirst->measure()->system() : nullptr) {
+                        yLast -= s2->staffYpage(ldata->beam->staffIdx());
+                    }
+                }
             } else {
                 yFirst = StemLayout::stemPos(bottomFirst).y();
                 yLast = StemLayout::stemPos(topFirst).y();
+                if (ldata->useStaffRelativeY && ldata->beam) {
+                    if (const System* s1 = bottomFirst->measure() ? bottomFirst->measure()->system() : nullptr) {
+                        yFirst -= s1->staffYpage(ldata->beam->staffIdx());
+                    }
+                    if (const System* s2 = topFirst->measure() ? topFirst->measure()->system() : nullptr) {
+                        yLast -= s2->staffYpage(ldata->beam->staffIdx());
+                    }
+                }
             }
             int desiredSlant = round((yFirst - yLast) / spatium);
             int slant = std::min(std::abs(desiredSlant), getMaxSlope(ldata));
@@ -1349,8 +1379,23 @@ int BeamTremoloLayout::getBeamCount(const BeamBase::LayoutData* ldata, const std
 
 double BeamTremoloLayout::chordBeamAnchorX(const BeamBase::LayoutData* ldata, const ChordRest* cr, ChordBeamAnchorType anchorType)
 {
+    if (ldata->virtualAnchorX) {
+        if (auto it = ldata->virtualAnchorX->find(cr); it != ldata->virtualAnchorX->end()) {
+            switch (anchorType) {
+            case ChordBeamAnchorType::Start:
+                return it->second.startX;
+            case ChordBeamAnchorType::Middle:
+                return it->second.midX;
+            case ChordBeamAnchorType::End:
+                return it->second.endX;
+            }
+        }
+    }
+
     bool isJianpu = cr->onJianpuStaff();
-    double pagePosX = ldata->trem ? ldata->trem->pagePos().x() : ldata->beam ? ldata->beam->pagePos().x() : 0.0;
+    double pagePosX = ldata->hasOriginPagePos
+                      ? ldata->originPagePos.x()
+                      : (ldata->trem ? ldata->trem->pagePos().x() : ldata->beam ? ldata->beam->pagePos().x() : 0.0);
     double crPosX = cr->pagePos().x() - pagePosX;
     auto stemPosX = [cr, crPosX]() { return StemLayout::stemPosX(cr) + crPosX; };
 
@@ -1408,13 +1453,21 @@ double BeamTremoloLayout::chordBeamAnchorX(const BeamBase::LayoutData* ldata, co
 
 double BeamTremoloLayout::chordBeamAnchorY(const BeamBase::LayoutData* ldata, const ChordRest* cr)
 {
+    double staffRefY = 0.0;
+    if (ldata->useStaffRelativeY && ldata->beam) {
+        const System* crSys = cr->measure() ? cr->measure()->system() : nullptr;
+        if (crSys) {
+            staffRefY = crSys->staffYpage(ldata->beam->staffIdx());
+        }
+    }
+
     if (!cr->isChord()) {
-        return cr->pagePos().y();
+        return cr->pagePos().y() - staffRefY;
     }
 
     const Chord* chord = toChord(cr);
     if (chord->onJianpuStaff()) {
-        return chord->upNote()->pagePos().y();
+        return chord->upNote()->pagePos().y() - staffRefY;
     }
 
     Note* note = cr->up() ? chord->downNote() : chord->upNote();
@@ -1428,10 +1481,10 @@ double BeamTremoloLayout::chordBeamAnchorY(const BeamBase::LayoutData* ldata, co
         double y = StemLayout::tabRestStemPosY(chord, ldata->tab) + stemLength;
         y *= ldata->spatium;
         y -= beamOffset;
-        return y + chord->pagePos().y();
+        return y + chord->pagePos().y() - staffRefY;
     }
 
-    return position.y() - note->offset().y() + (chord->defaultStemLength() * upValue) - beamOffset;
+    return position.y() - note->offset().y() + (chord->defaultStemLength() * upValue) - beamOffset - staffRefY;
 }
 
 PointF BeamTremoloLayout::chordBeamAnchor(const BeamBase::LayoutData* ldata, const ChordRest* cr, ChordBeamAnchorType anchorType)

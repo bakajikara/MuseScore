@@ -367,7 +367,10 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
         // but we need to continue layout until we reach a system whose last measure is the same as previous layout
         MeasureBase* curMB = ctx.mutState().curMeasure();
         Measure* m = curMB && curMB->isMeasure() ? toMeasure(curMB) : nullptr;
-        bool curMeasureMayHaveJoinedBeams = m && BeamLayout::measureMayHaveBeamsJoinedIntoNext(m);
+        MeasureBase* prevMB = ctx.mutState().prevMeasure();
+        Measure* pm = prevMB && prevMB->isMeasure() ? toMeasure(prevMB) : nullptr;
+        bool curMeasureMayHaveJoinedBeams = (m && BeamLayout::measureMayHaveBeamsJoinedIntoNext(m))
+                                            || (pm && BeamLayout::measureMayHaveBeamsJoinedIntoNext(pm));
         if (ctx.state().prevMeasure() == ctx.state().systemOldMeasure() && !curMeasureMayHaveJoinedBeams) {
             // If current measure has possible beams joining to the next, we need to continue layout. This needs a better solution in future. [M.S.]
             // this system ends in the same place as the previous layout
@@ -1302,9 +1305,7 @@ void SystemLayout::layoutSystemElements(System* system, LayoutContext& ctx)
         }
     }
 
-    for (ChordRest* cr : elementsToLayout.chordRests) {
-        BeamLayout::layoutNonCrossBeams(cr, ctx);
-    }
+    BeamLayout::layoutSystem(system, ctx);
 
     RestLayout::alignRests(elementsToLayout.system, ctx);
     RestLayout::checkFullMeasureRestCollisions(elementsToLayout.system, ctx);
@@ -1835,13 +1836,19 @@ void SystemLayout::createSkylines(const ElementsToLayout& elementsToLayout, Layo
                         // add beams to skline
                         if (e->isChordRest()) {
                             ChordRest* cr = toChordRest(e);
-                            if (BeamLayout::isStartOfNonCrossBeam(cr)) {
+                            if (BeamLayout::isStartOfNonCrossBeam(cr) && !cr->beam()->isCrossSystem()) {
                                 Beam* b = cr->beam();
                                 b->addSkyline(skyline);
                             }
                         }
                     }
                 }
+            }
+        }
+
+        for (const BeamSegment* bs : system->beamSegments()) {
+            if (bs->staffIdx() == staffIdx && bs->beam() && !bs->beam()->cross()) {
+                bs->addSkyline(skyline);
             }
         }
     }
@@ -2137,6 +2144,7 @@ void SystemLayout::updateCrossBeams(System* system, LayoutContext& ctx)
         }
     }
     // Update normal chords cross beams and respective segments
+    std::set<Beam*> updatedBeams;
     for (MeasureBase* mb : system->measures()) {
         if (!mb->isMeasure()) {
             continue;
@@ -2151,12 +2159,15 @@ void SystemLayout::updateCrossBeams(System* system, LayoutContext& ctx)
                     continue;
                 }
                 Chord* chord = toChord(e);
-                if (chord->beam() && (chord->beam()->cross() || chord->beam()->userModified())
-                    && chord->beam()->elements().front() == chord) {
+                Beam* beam = chord->beam();
+                if (beam && (beam->cross() || beam->userModified())
+                    && (beam->elements().front() == chord || beam->isCrossSystem()
+                        || beam->elements().front()->measure()->system() != system)
+                    && updatedBeams.insert(beam).second) {
                     bool prevUp = chord->up();
                     Stem* stem = chord->stem();
                     double prevStemLength = stem ? stem->length() : 0.0;
-                    BeamLayout::layout(chord->beam(), ctx);
+                    BeamLayout::layout(beam, ctx);
                     if (chord->up() != prevUp || (stem && stem->length() != prevStemLength)) {
                         // If the chord has changed direction needs to be re-laid out
                         ChordLayout::layoutChords1(ctx, &seg, chord->vStaffIdx());
