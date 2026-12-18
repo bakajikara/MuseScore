@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
  *
@@ -389,7 +389,7 @@ void AppearanceSettingsModel::updateIsVerticalOffsetAvailable()
 {
     bool isAvailable = true;
     for (EngravingItem* item : m_elementList) {
-        if (item->isBeam()) {
+        if (item->isBeam() || item->isBeamSegment()) {
             isAvailable = false;
             break;
         }

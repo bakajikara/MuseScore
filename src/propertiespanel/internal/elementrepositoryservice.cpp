@@ -80,7 +80,8 @@ QList<mu::engraving::EngravingItem*> ElementRepositoryService::findElementsByTyp
     case mu::engraving::ElementType::NOTEHEAD: return findNoteHeads();
     case mu::engraving::ElementType::STEM: return findStems();
     case mu::engraving::ElementType::HOOK: return findHooks();
-    case mu::engraving::ElementType::BEAM: return findBeams();
+    case mu::engraving::ElementType::BEAM:
+    case mu::engraving::ElementType::BEAM_SEGMENT: return findBeams();
     case mu::engraving::ElementType::STAFF: return findStaffs();
     case mu::engraving::ElementType::LAYOUT_BREAK: return findSectionBreaks(); //Page breaks and line breaks are of type LAYOUT_BREAK, but they don't appear in the propertiespanel for now.
     case mu::engraving::ElementType::TEXT: return findTexts();
@@ -181,8 +182,14 @@ QList<mu::engraving::EngravingItem*> ElementRepositoryService::findChords() cons
             continue;
         }
 
-        if (element->type() == mu::engraving::ElementType::BEAM) {
-            const mu::engraving::Beam* beam = mu::engraving::toBeam(element);
+        if (element->type() == mu::engraving::ElementType::BEAM
+            || element->type() == mu::engraving::ElementType::BEAM_SEGMENT) {
+            const mu::engraving::Beam* beam = element->isBeam()
+                                              ? mu::engraving::toBeam(element)
+                                              : mu::engraving::toBeamSegment(element)->beam();
+            if (!beam) {
+                continue;
+            }
 
             for (mu::engraving::ChordRest* chordRest : beam->elements()) {
                 if (!chordRest->isChord()) {
@@ -220,8 +227,13 @@ QList<mu::engraving::EngravingItem*> ElementRepositoryService::findNotes() const
             for (mu::engraving::Note* note : chord->notes()) {
                 result << note;
             }
-        } else if (elementBase->isBeam()) {
-            const mu::engraving::Beam* beam = mu::engraving::toBeam(elementBase);
+        } else if (elementBase->isBeam() || elementBase->isBeamSegment()) {
+            const mu::engraving::Beam* beam = elementBase->isBeam()
+                                              ? mu::engraving::toBeam(elementBase)
+                                              : mu::engraving::toBeamSegment(elementBase)->beam();
+            if (!beam) {
+                continue;
+            }
 
             for (mu::engraving::ChordRest* chordRest : beam->elements()) {
                 if (!chordRest->isChord()) {
@@ -284,6 +296,17 @@ QList<mu::engraving::EngravingItem*> ElementRepositoryService::findHooks() const
 QList<mu::engraving::EngravingItem*> ElementRepositoryService::findBeams() const
 {
     QList<mu::engraving::EngravingItem*> resultList;
+    QSet<const mu::engraving::Beam*> coveredBeams;
+
+    for (mu::engraving::EngravingItem* element : m_exposedElementList) {
+        if (element->isBeamSegment()) {
+            const mu::engraving::Beam* beam = mu::engraving::toBeamSegment(element)->beam();
+            if (beam && !resultList.contains(element)) {
+                resultList << element;
+                coveredBeams << beam;
+            }
+        }
+    }
 
     for (const mu::engraving::EngravingItem* element : findChords()) {
         mu::engraving::EngravingItem* beam = nullptr;
@@ -300,7 +323,7 @@ QList<mu::engraving::EngravingItem*> ElementRepositoryService::findBeams() const
             beam = const_cast<mu::engraving::EngravingItem*>(element);
         }
 
-        if (!beam || resultList.contains(beam)) {
+        if (!beam || coveredBeams.contains(mu::engraving::toBeam(beam)) || resultList.contains(beam)) {
             continue;
         }
 
@@ -459,8 +482,13 @@ QList<mu::engraving::EngravingItem*> ElementRepositoryService::findRests() const
     for (mu::engraving::EngravingItem* element : m_exposedElementList) {
         if (element->isRest()) {
             resultList << element;
-        } else if (element->isBeam()) {
-            const mu::engraving::Beam* beam = mu::engraving::toBeam(element);
+        } else if (element->isBeam() || element->isBeamSegment()) {
+            const mu::engraving::Beam* beam = element->isBeam()
+                                              ? mu::engraving::toBeam(element)
+                                              : mu::engraving::toBeamSegment(element)->beam();
+            if (!beam) {
+                continue;
+            }
 
             for (mu::engraving::ChordRest* chordRest : beam->elements()) {
                 if (!chordRest->isRest()) {

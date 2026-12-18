@@ -155,7 +155,7 @@ static double nudgeDistance(const EngravingItem* item, bool quickly, double rast
     const double spatium = item->spatium();
 
     double distance = 0.0;
-    if (item->isBeam()) {
+    if (item->isBeam() || item->isBeamSegment()) {
         distance = quickly ? spatium : spatium * 0.25;
     } else {
         distance = spatium * (quickly ? mu::engraving::MScore::nudgeStep10 : mu::engraving::MScore::nudgeStep);
@@ -3372,7 +3372,7 @@ void NotationInteraction::resetAnchorLines()
 
 double NotationInteraction::gridRaster(const EngravingItem* item, muse::Orientation orientation) const
 {
-    if (item->isBeam()) {
+    if (item->isBeam() || item->isBeamSegment()) {
         // Always adjust by .25sp
         return 4.0;
     }

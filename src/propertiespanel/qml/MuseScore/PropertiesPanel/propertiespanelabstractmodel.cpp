@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
  *
@@ -52,6 +52,7 @@ static const QMap<mu::engraving::ElementType, PropertiesPanelModelType> NOTATION
     { mu::engraving::ElementType::SHADOW_NOTE, PropertiesPanelModelType::TYPE_NOTE },
     { mu::engraving::ElementType::HOOK, PropertiesPanelModelType::TYPE_NOTE },
     { mu::engraving::ElementType::BEAM, PropertiesPanelModelType::TYPE_NOTE },
+    { mu::engraving::ElementType::BEAM_SEGMENT, PropertiesPanelModelType::TYPE_NOTE },
     { mu::engraving::ElementType::GLISSANDO, PropertiesPanelModelType::TYPE_GLISSANDO },
     { mu::engraving::ElementType::GLISSANDO_SEGMENT, PropertiesPanelModelType::TYPE_GLISSANDO },
     { mu::engraving::ElementType::VIBRATO, PropertiesPanelModelType::TYPE_VIBRATO },

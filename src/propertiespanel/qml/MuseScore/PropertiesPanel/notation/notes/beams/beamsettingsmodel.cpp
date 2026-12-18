@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
  *
@@ -236,10 +236,12 @@ void BeamSettingsModel::updateIsCrossStaffMoveAvailable()
 {
     bool available = true;
     for (EngravingItem* item : m_elementList) {
-        if (!item->isBeam()) {
+        const Beam* beam = item->isBeam() ? toBeam(item)
+                           : (item->isBeamSegment() ? toBeamSegment(item)->beam() : nullptr);
+        if (!beam) {
             continue;
         }
-        if (!toBeam(item)->cross()) {
+        if (!beam->cross()) {
             available = false;
             break;
         }

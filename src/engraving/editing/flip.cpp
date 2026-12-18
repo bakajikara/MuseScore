@@ -110,8 +110,11 @@ void Flip::flip(Transaction& tx, Score* score)
             }
         }
 
-        if (e->isBeam()) {
-            Beam* beam = toBeam(e);
+        if (e->isBeam() || e->isBeamSegment()) {
+            Beam* beam = e->isBeam() ? toBeam(e) : toBeamSegment(e)->beam();
+            if (!beam) {
+                continue;
+            }
             flipOnce(beam, [beam]() {
                 if (beam->cross()) {
                     int newCrossStaffMove = beam->crossStaffMove() + 1;
