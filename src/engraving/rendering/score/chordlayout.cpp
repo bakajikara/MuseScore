@@ -1519,21 +1519,33 @@ bool ChordLayout::isChordPosBelowBeam(const Chord* item, Beam* beam)
 
     PointF startAnchor = beam->startAnchor();
     PointF endAnchor = beam->endAnchor();
+    const BeamSegment* sysSeg = beam->isCrossSystem() && item->measure()
+                                      ? beam->beamSegmentForSystem(item->measure()->system())
+                                      : nullptr;
+    if (sysSeg) {
+        startAnchor = sysSeg->startAnchor();
+        endAnchor = sysSeg->endAnchor();
+    }
 
     if (startAnchor.isNull() || endAnchor.isNull()) {
         return beam->cross() ? item->isBelowCrossBeam(beam) : beam->up();
     }
 
-    if (item == beam->elements().front()) {
-        return noteY > startAnchor.y();
-    }
+    if (!sysSeg) {
+        if (item == beam->elements().front()) {
+            return noteY > startAnchor.y();
+        }
 
-    if (item == beam->elements().back()) {
-        return noteY > endAnchor.y();
+        if (item == beam->elements().back()) {
+            return noteY > endAnchor.y();
+        }
     }
 
     PointF noteAnchor = BeamLayout::chordBeamAnchor(beam, item, ChordBeamAnchorType::Middle);
     double noteX = noteAnchor.x();
+    if (sysSeg) {
+        noteX += beam->pagePos().x() - sysSeg->pagePos().x();
+    }
 
     double proportionAlongX
         = muse::RealIsEqual(startAnchor.x(), endAnchor.x()) ? 0.0 : (noteX - startAnchor.x()) / (endAnchor.x() - startAnchor.x());

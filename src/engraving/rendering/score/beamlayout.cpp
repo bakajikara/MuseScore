@@ -462,8 +462,28 @@ void BeamLayout::restoreBeams(Measure* m, LayoutContext& ctx)
     }
 }
 
+static bool hasBeamBlockingBreakBetween(const Measure* prevMeasure, const Measure* measure)
+{
+    if (!prevMeasure || !measure || prevMeasure == measure) {
+        return false;
+    }
+    if (prevMeasure->sectionBreak()) {
+        return true;
+    }
+    for (const MeasureBase* mb = prevMeasure->next(); mb && mb != measure; mb = mb->next()) {
+        if (mb->isVBoxBase() || mb->sectionBreak()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool BeamLayout::measureMayHaveBeamsJoinedIntoNext(const Measure* measure)
 {
+    if (measure->sectionBreak()) {
+        return false;
+    }
+
     const MeasureBase* next = measure->next();
     if (!(next && next->isMeasure())) {
         return false;
@@ -480,7 +500,7 @@ bool BeamLayout::measureMayHaveBeamsJoinedIntoNext(const Measure* measure)
             continue;
         }
         BeamMode beamMode = toChordRest(item)->beamMode();
-        if (beamMode == BeamMode::MID || beamMode == BeamMode::BEGIN16 || beamMode == BeamMode::BEGIN32) {
+        if (beamMode == BeamMode::MID || beamMode == BeamMode::END || beamMode == BeamMode::BEGIN16 || beamMode == BeamMode::BEGIN32) {
             return true;
         }
     }
@@ -494,12 +514,11 @@ bool BeamLayout::measureMayHaveBeamsJoinedIntoNext(const Measure* measure)
 
 void BeamLayout::breakCrossMeasureBeams(Measure* measure, LayoutContext& ctx)
 {
-    MeasureBase* mbNext = measure->next();
-    if (!mbNext || !mbNext->isMeasure()) {
+    Measure* next = measure->nextMeasure();
+    if (!next || !hasBeamBlockingBreakBetween(measure, next)) {
         return;
     }
 
-    Measure* next = toMeasure(mbNext);
     const size_t ntracks = ctx.dom().ntracks();
     Segment* fstSeg = next->first(SegmentType::ChordRest);
     if (!fstSeg) {
@@ -716,8 +735,7 @@ void BeamLayout::createBeams(LayoutContext& ctx, Measure* measure)
                         Beam* prevBeam = prevCR->beam();
                         const Measure* pm = prevCR->measure();
                         if (!beamNoContinue(prevCR->beamMode())
-                            && !pm->lineBreak() && !pm->pageBreak() && !pm->sectionBreak()
-                            && ctx.state().prevMeasure()
+                            && !hasBeamBlockingBreakBetween(pm, measure)
                             && !(prevCR->isChord() && prevCR->durationType().type() <= DurationType::V_QUARTER)) {
                             beam = prevBeam;
                             if (prevCR->isChord()) {
@@ -731,8 +749,7 @@ void BeamLayout::createBeams(LayoutContext& ctx, Measure* measure)
                             //a1 = beam ? beam->elements().front() : prevCR;
                             a1 = beam ? nullptr : prevCR;               // when beam is found, a1 is no longer required.
                         } else if (prevBeam && prevBeam == cr->beam() && prevBeam->elements().front() == prevCR) {
-                            // remove the beam from the previous chordrest because we do not currently
-                            // support cross-system beams
+                            // remove the beam from the previous chordrest when continuation is blocked
                             prevCR->removeDeleteBeam(false);
                         }
                     }
@@ -827,7 +844,8 @@ void BeamLayout::createBeams(LayoutContext& ctx, Measure* measure)
             ChordRest* nextCR = (m ? m->findChordRest(nextTick, track) : nullptr);
             Beam* b = a1->beam();
             if (!(b && !b->elements().empty() && !b->hasAllRests() && b->elements().front() == a1 && nextCR
-                  && beamModeMid(nextCR->beamMode()))) {
+                  && !hasBeamBlockingBreakBetween(measure, m)
+                  && (beamModeMid(nextCR->beamMode()) || nextCR->beamMode() == BeamMode::END))) {
                 a1->removeDeleteBeam(false);
             }
         }
