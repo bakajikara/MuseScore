@@ -125,6 +125,7 @@ public:
     static void checkAndFillShape(const ChordRest* item, ChordRest::LayoutData* ldata, const LayoutConfiguration& conf);
     static void fillShape(const ChordRest* item, Chord::LayoutData* ldata, const LayoutConfiguration& conf);
     static void fillShape(const Chord* item, Chord::LayoutData* ldata);
+    static Shape shapeForStaff(const Chord* item, staff_idx_t staffIdx);
     static void fillShape(const MeasureRepeat* item, MeasureRepeat::LayoutData* ldata, const LayoutConfiguration& conf);
 
     static void addLineAttachPoints(Spanner* spanner);

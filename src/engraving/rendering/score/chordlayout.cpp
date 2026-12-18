@@ -1354,155 +1354,200 @@ bool ChordLayout::computeUpBeamCase(const Chord* item, Beam* beam)
 
 void ChordLayout::updateLedgerLines(Chord* item, LayoutContext& ctx)
 {
-    // initialize for palette
-    track_idx_t track = 0;                     // the track lines belong to
-    // the line pos corresponding to the bottom line of the staff
-    int lineBelow      = 8;                     // assuming 5-lined "staff"
-    double lineDistance = 1;
-    bool staffVisible  = true;
-    int stepOffset = 0;                         // for staff type changes with a step offset
-    bool isJianpu = false;
-
     Segment* segment = item->segment();
-
-    if (segment) {   //not palette
-        Fraction tick = segment->tick();
-        staff_idx_t idx = item->staffIdx() + item->staffMove();
-        track         = staff2track(idx);
-        const Staff* st     = ctx.dom().staff(idx);
-        lineBelow     = (st->lines(tick) - 1) * 2;
-        lineDistance  = st->lineDistance(tick);
-        staffVisible  = !st->isLinesInvisible(tick);
-        stepOffset = st->staffType(tick)->stepOffset();
-        isJianpu = st->isJianpuStaff(tick);
-    }
-
-    // need ledger lines?
-    if (isJianpu || (item->downLine() + stepOffset <= lineBelow + 1 && item->upLine() + stepOffset >= -1)) {
-        muse::DeleteAll(item->ledgerLines());
-        item->ledgerLines().clear();
-        return;
-    }
 
     // the extra length of a ledger line to be added on each side of the notehead
     const double extraLen = ctx.conf().style().styleAbsolute(Sid::ledgerLineLength);
-
-    bool visible = false;
 
     struct LedgerLineData {
         int line;
         double minX, maxX;
         bool visible;
         bool accidental;
+        staff_idx_t staffIdx;
+        double stepDistance;
+        bool staffVisible;
     };
     std::vector<LedgerLineData> ledgerLineData;
 
-    // scan chord notes, collecting visibility and x and y extrema
-    // NOTE: notes are sorted from bottom to top (line no. decreasing)
-    // notes are scanned twice from outside (bottom or top) toward the staff
-    // each pass stops at the first note without ledger lines
-    int n = static_cast<int>(item->notes().size());
-
-    for (const bool topToBottom : { false, true }) {
-        const int from = topToBottom ? n - 1 : 0;
-        const int delta = topToBottom ? -1 : 1;
-        std::vector<LedgerLineData> vecLines;
-        double hw = 0.0;
-        double minX = std::numeric_limits<double>::max();
-        double maxX = std::numeric_limits<double>::min();
-        int minLine = 0;
-        int maxLine = lineBelow;
-
-        for (int i = from; i < n && i >= 0; i += delta) {
-            const Note* note = item->notes().at(i);
-            int l = note->line() + stepOffset;
-
-            // if 1st pass and note not below staff or 2nd pass and note not above staff
-            if ((!topToBottom && l <= lineBelow + 1)
-                || (topToBottom && l >= -1)) {
-                break; // stop this pass
-            }
-            // round line number to even number toward 0
-            if (l < 0) {
-                l = (l + 1) & ~1;
-            } else {
-                l = l & ~1;
-            }
-
-            if (note->visible()) { // if one note is visible,
-                visible = true;    // all lines between it and the staff are visible
-            }
-            hw = std::max(hw, note->headWidth());
-
-            // Experimental:
-            // shorten ledger line to avoid collisions with accidentals
-            // TODO: do something with the following `accid` flag
-            //
-            // bool accid = (note->accidental() && note->line() >= (l-1) && note->line() <= (l+1) );
-
-            // ledger lines need the leftmost point of the notehead with a respect of bbox
-            const double x = note->pos().x() + note->bboxXShift();
-            if (x - extraLen * note->mag() < minX) {
-                minX = x - extraLen * note->mag();
-                // increase width of all lines between this one and the staff
-                for (auto& d : vecLines) {
-                    if (!d.accidental && ((l < 0 && d.line >= l) || (l > 0 && d.line <= l))) {
-                        d.minX = minX;
-                    }
-                }
-            }
-            // same for left side
-            if (x + hw + extraLen * note->mag() > maxX) {
-                maxX = x + hw + extraLen * note->mag();
-                for (auto& d : vecLines) {
-                    if ((l < 0 && d.line >= l) || (l > 0 && d.line <= l)) {
-                        d.maxX = maxX;
-                    }
-                }
-            }
-
-            // check if note vert. pos. is outside current range
-            // and, if so, add data for new line(s)
-            if (l < minLine) {
-                for (int i1 = l; i1 < minLine; i1 += 2) {
-                    vecLines.emplace_back(LedgerLineData {
-                        /*line=*/ i1,
-                        /*minX=*/ minX,
-                        /*maxX=*/ maxX,
-                        /*visible=*/ visible,
-                        /*accidental=*/ false
-                    });
-                }
-                minLine = l;
-            }
-            if (l > maxLine) {
-                for (int i1 = maxLine + 2; i1 <= l; i1 += 2) {
-                    vecLines.emplace_back(LedgerLineData {
-                        /*line=*/ i1,
-                        /*minX=*/ minX,
-                        /*maxX=*/ maxX,
-                        /*visible=*/ visible,
-                        /*accidental=*/ false
-                    });
-                }
-                maxLine = l;
+    // Collect distinct staves used by notes of this chord
+    std::vector<staff_idx_t> staffIndices;
+    if (segment) {
+        for (const Note* note : item->notes()) {
+            const staff_idx_t idx = note->vStaffIdx();
+            if (!muse::contains(staffIndices, idx)) {
+                staffIndices.push_back(idx);
             }
         }
-        if (minLine < 0 || maxLine > lineBelow) {
-            ledgerLineData.insert(ledgerLineData.end(), vecLines.begin(), vecLines.end());
+    } else {
+        staffIndices.push_back(0);
+    }
+
+    for (staff_idx_t idx : staffIndices) {
+        // the line pos corresponding to the bottom line of the staff
+        int lineBelow = 8; // assuming 5-lined "staff"
+        double lineDistance = 1.0;
+        bool staffVisible = true;
+        int stepOffset = 0; // for staff type changes with a step offset
+        bool isJianpu = false;
+
+        if (segment) {
+            Fraction tick = segment->tick();
+            const Staff* st = ctx.dom().staff(idx);
+            lineBelow = (st->lines(tick) - 1) * 2;
+            lineDistance = st->lineDistance(tick);
+            staffVisible = !st->isLinesInvisible(tick);
+            stepOffset = st->staffType(tick)->stepOffset();
+            isJianpu = st->isJianpuStaff(tick);
+        }
+
+        if (isJianpu) {
+            continue;
+        }
+
+        std::vector<const Note*> staffNotes;
+        if (staffIndices.size() == 1) {
+            if (item->downLine() + stepOffset <= lineBelow + 1 && item->upLine() + stepOffset >= -1) {
+                continue;
+            }
+            staffNotes.assign(item->notes().begin(), item->notes().end());
+        } else {
+            for (const Note* note : item->notes()) {
+                if (note->vStaffIdx() == idx) {
+                    staffNotes.push_back(note);
+                }
+            }
+            if (staffNotes.empty()) {
+                continue;
+            }
+            if (staffNotes.front()->line() + stepOffset <= lineBelow + 1
+                && staffNotes.back()->line() + stepOffset >= -1) {
+                continue;
+            }
+        }
+
+        bool visible = false;
+        double stepDistance = lineDistance * 0.5;
+
+        // scan chord notes on this staff, collecting visibility and x and y extrema
+        // NOTE: notes are sorted from bottom to top (line no. decreasing)
+        // notes are scanned twice from outside (bottom or top) toward the staff
+        // each pass stops at the first note without ledger lines
+        int n = static_cast<int>(staffNotes.size());
+
+        for (const bool topToBottom : { false, true }) {
+            const int from = topToBottom ? n - 1 : 0;
+            const int delta = topToBottom ? -1 : 1;
+            std::vector<LedgerLineData> vecLines;
+            double hw = 0.0;
+            double minX = std::numeric_limits<double>::max();
+            double maxX = std::numeric_limits<double>::min();
+            int minLine = 0;
+            int maxLine = lineBelow;
+
+            for (int i = from; i < n && i >= 0; i += delta) {
+                const Note* note = staffNotes.at(i);
+                int l = note->line() + stepOffset;
+
+                // if 1st pass and note not below staff or 2nd pass and note not above staff
+                if ((!topToBottom && l <= lineBelow + 1)
+                    || (topToBottom && l >= -1)) {
+                    break; // stop this pass
+                }
+                // round line number to even number toward 0
+                if (l < 0) {
+                    l = (l + 1) & ~1;
+                } else {
+                    l = l & ~1;
+                }
+
+                if (note->visible()) { // if one note is visible,
+                    visible = true;    // all lines between it and the staff are visible
+                }
+                hw = std::max(hw, note->headWidth());
+
+                // Experimental:
+                // shorten ledger line to avoid collisions with accidentals
+                // TODO: do something with the following `accid` flag
+                //
+                // bool accid = (note->accidental() && note->line() >= (l-1) && note->line() <= (l+1) );
+
+                // ledger lines need the leftmost point of the notehead with a respect of bbox
+                const double x = note->pos().x() + note->bboxXShift();
+                if (x - extraLen * note->mag() < minX) {
+                    minX = x - extraLen * note->mag();
+                    // increase width of all lines between this one and the staff
+                    for (auto& d : vecLines) {
+                        if (!d.accidental && ((l < 0 && d.line >= l) || (l > 0 && d.line <= l))) {
+                            d.minX = minX;
+                        }
+                    }
+                }
+                // same for left side
+                if (x + hw + extraLen * note->mag() > maxX) {
+                    maxX = x + hw + extraLen * note->mag();
+                    for (auto& d : vecLines) {
+                        if ((l < 0 && d.line >= l) || (l > 0 && d.line <= l)) {
+                            d.maxX = maxX;
+                        }
+                    }
+                }
+
+                // check if note vert. pos. is outside current range
+                // and, if so, add data for new line(s)
+                if (l < minLine) {
+                    for (int i1 = l; i1 < minLine; i1 += 2) {
+                        vecLines.emplace_back(LedgerLineData {
+                            /*line=*/ i1,
+                            /*minX=*/ minX,
+                            /*maxX=*/ maxX,
+                            /*visible=*/ visible,
+                            /*accidental=*/ false,
+                            /*staffIdx=*/ idx,
+                            /*stepDistance=*/ stepDistance,
+                            /*staffVisible=*/ staffVisible
+                        });
+                    }
+                    minLine = l;
+                }
+                if (l > maxLine) {
+                    for (int i1 = maxLine + 2; i1 <= l; i1 += 2) {
+                        vecLines.emplace_back(LedgerLineData {
+                            /*line=*/ i1,
+                            /*minX=*/ minX,
+                            /*maxX=*/ maxX,
+                            /*visible=*/ visible,
+                            /*accidental=*/ false,
+                            /*staffIdx=*/ idx,
+                            /*stepDistance=*/ stepDistance,
+                            /*staffVisible=*/ staffVisible
+                        });
+                    }
+                    maxLine = l;
+                }
+            }
+            if (minLine < 0 || maxLine > lineBelow) {
+                ledgerLineData.insert(ledgerLineData.end(), vecLines.begin(), vecLines.end());
+            }
         }
     }
 
+    if (ledgerLineData.empty()) {
+        muse::DeleteAll(item->ledgerLines());
+        item->ledgerLines().clear();
+        return;
+    }
+
     double _spatium = item->spatium();
-    double stepDistance = lineDistance * 0.5;
     item->resizeLedgerLinesTo(ledgerLineData.size());
     for (size_t i = 0; i < ledgerLineData.size(); ++i) {
-        LedgerLineData lld = ledgerLineData[i];
+        const LedgerLineData& lld = ledgerLineData[i];
         LedgerLine* h = item->ledgerLines()[i];
-        h->setTrack(track);
-        h->setVisible(lld.visible && staffVisible);
+        h->setTrack(segment ? staff2track(lld.staffIdx) : 0);
+        h->setVStaffIdx(segment ? lld.staffIdx : muse::nidx);
+        h->setVisible(lld.visible && lld.staffVisible);
         h->setLen(lld.maxX - lld.minX);
-        h->setPos(lld.minX, lld.line * _spatium * stepDistance);
+        h->setPos(lld.minX, lld.line * _spatium * lld.stepDistance);
     }
 
     for (LedgerLine* ll : item->ledgerLines()) {
@@ -2091,7 +2136,7 @@ static void layoutSegmentElements(Segment* segment, track_idx_t startTrack, trac
 {
     for (track_idx_t track = startTrack; track < endTrack; ++track) {
         if (EngravingItem* e = segment->element(track)) {
-            if (e->vStaffIdx() == staffIdx) {
+            if (e->vStaffIdx() == staffIdx || (e->isChord() && toChord(e)->hasNotesOnStaff(staffIdx))) {
                 TLayout::layoutItem(e, ctx);
             }
         }
@@ -2122,24 +2167,41 @@ ChordPosInfo ChordLayout::calculateChordPosInfo(Segment* segment, staff_idx_t st
 
     for (track_idx_t track = partStartTrack; track < partEndTrack; ++track) {
         EngravingItem* e = segment->element(track);
-        const bool calcChordPos = e && e->isChord() && toChord(e)->vStaffIdx() == staffIdx;
+        if (!e || !e->isChord()) {
+            continue;
+        }
+        Chord* chord = toChord(e);
+        const bool hasCross = chord->hasCrossStaffNotes();
+        const bool calcChordPos = hasCross ? chord->hasNotesOnStaff(staffIdx) : (chord->vStaffIdx() == staffIdx);
         if (!calcChordPos) {
             continue;
         }
 
-        Chord* chord = toChord(e);
         posInfo.chords.push_back(chord);
         bool hasGraceBefore = false;
-        for (Chord* c : chord->graceNotes()) {
-            if (c->isGraceBefore()) {
-                hasGraceBefore = true;
+        if (chord->vStaffIdx() == staffIdx) {
+            for (Chord* c : chord->graceNotes()) {
+                if (c->isGraceBefore()) {
+                    hasGraceBefore = true;
+                }
+                layoutChords2(c->notes(), c->up(), ctx);     // layout grace note noteheads
+                layoutChords3({ c }, c->notes(), staff, ctx);     // layout grace note chords
             }
-            layoutChords2(c->notes(), c->up(), ctx);     // layout grace note noteheads
-            layoutChords3({ c }, c->notes(), staff, ctx);     // layout grace note chords
         }
+        auto appendChordNotes = [chord, staffIdx, hasCross](std::vector<Note*>& target) {
+            if (!hasCross) {
+                target.insert(target.end(), chord->notes().begin(), chord->notes().end());
+                return;
+            }
+            for (Note* note : chord->notes()) {
+                if (note->vStaffIdx() == staffIdx) {
+                    target.push_back(note);
+                }
+            }
+        };
         if (chord->up()) {
             ++posInfo.upVoices;
-            posInfo.upStemNotes.insert(posInfo.upStemNotes.end(), chord->notes().begin(), chord->notes().end());
+            appendChordNotes(posInfo.upStemNotes);
             posInfo.upDots   = std::max(posInfo.upDots, chord->dots());
             posInfo.maxUpMag = std::max(posInfo.maxUpMag, chord->mag());
             if (!posInfo.upHooks && !chord->beam()) {
@@ -2150,7 +2212,7 @@ ChordPosInfo ChordLayout::calculateChordPosInfo(Segment* segment, staff_idx_t st
             }
         } else {
             ++posInfo.downVoices;
-            posInfo.downStemNotes.insert(posInfo.downStemNotes.end(), chord->notes().begin(), chord->notes().end());
+            appendChordNotes(posInfo.downStemNotes);
             posInfo.downDots = std::max(posInfo.downDots, chord->dots());
             posInfo.maxDownMag = std::max(posInfo.maxDownMag, chord->mag());
             if (!posInfo.downHooks && !chord->beam()) {
@@ -2731,20 +2793,25 @@ void ChordLayout::layoutChords1(LayoutContext& ctx, Segment* segment, staff_idx_
 
     if (!isTab) {
         layoutLedgerLines(posInfo.chords, ctx);
-        AccidentalsLayout::layoutAccidentals(posInfo.chords, ctx);
+        AccidentalsLayout::layoutAccidentals(posInfo.chords, ctx, staffIdx);
         for (Chord* chord : posInfo.chords) {
-            for (Chord* grace : chord->graceNotes()) {
-                AccidentalsLayout::layoutAccidentals({ grace }, ctx);
-                ChordLayout::layoutJianpuOctaveDots(grace, ctx);
+            if (chord->vStaffIdx() == staffIdx) {
+                for (Chord* grace : chord->graceNotes()) {
+                    AccidentalsLayout::layoutAccidentals({ grace }, ctx);
+                    ChordLayout::layoutJianpuOctaveDots(grace, ctx);
+                }
+                ChordLayout::layoutJianpuDurationLines(chord, ctx);
+                ChordLayout::layoutJianpuOctaveDots(chord, ctx);
             }
-            ChordLayout::layoutJianpuDurationLines(chord, ctx);
-            ChordLayout::layoutJianpuOctaveDots(chord, ctx);
         }
     }
 
     layoutSegmentElements(segment, partStartTrack, partEndTrack, staffIdx, ctx);
 
     for (Chord* chord : posInfo.chords) {
+        if (chord->vStaffIdx() != staffIdx) {
+            continue;
+        }
         Ornament* ornament = chord->findOrnament();
         if (ornament && ornament->showCueNote()) {
             TLayout::layoutOrnamentCueNote(ornament, ctx);
@@ -2787,7 +2854,7 @@ double ChordLayout::layoutChords2(std::vector<Note*>& notes, bool up, LayoutCont
                                     // to track mirror status of previous note
     bool isLeft   = notes[startIdx]->chord()->up();               // is notehead on left?
     Chord* prevChord = notes[startIdx]->chord();
-    staff_idx_t prevStaffIdx = prevChord->vStaffIdx();        // staff of last note (including staffMove)
+    staff_idx_t prevStaffIdx = notes[startIdx]->vStaffIdx();        // staff of last note (including staffMove)
     track_idx_t prevTrackIdx = prevChord->track();
 
     for (int idx = startIdx; idx != endIdx; idx += incIdx) {
@@ -2795,7 +2862,7 @@ double ChordLayout::layoutChords2(std::vector<Note*>& notes, bool up, LayoutCont
         const int line      = note->stringOrLine();                       // line of current note
         Chord* chord  = note->chord();
 
-        const staff_idx_t staffIdx  = chord->vStaffIdx();                 // staff of current note
+        const staff_idx_t staffIdx  = note->vStaffIdx();                 // staff of current note
         const track_idx_t trackIdx = chord->track();
         const Staff* st = note->staff();
         const StaffType* tab = st->staffTypeForElement(note);
@@ -2836,7 +2903,7 @@ double ChordLayout::layoutChords2(std::vector<Note*>& notes, bool up, LayoutCont
         // be sure chord position is initialized
         // chord may be moved to the right later
         // if there are conflicts between voices
-        if (!chord->isGrace()) {
+        if (!chord->isGrace() && staffIdx == chord->vStaffIdx()) {
             chord->mutldata()->setPosX(0.0);
         }
 
@@ -3114,7 +3181,8 @@ void ChordLayout::setDotX(const std::vector<Chord*>& chords, const std::array<do
             continue;
         }
         const bool combineVoices = chord->shouldCombineVoice();
-        const size_t idx = (VOICES * (chord->staffIdx() - staff->idx() + 1)) + chord->voice();
+        const int staffDiff = std::clamp(static_cast<int>(chord->staffIdx()) - static_cast<int>(staff->idx()), -1, 1);
+        const size_t idx = static_cast<size_t>(VOICES * (staffDiff + 1)) + chord->voice();
         if (!combineChordConflicts.empty()) {
             // There are conflicts
             if (muse::contains(combineChordConflicts, chord->track())) {
@@ -3247,11 +3315,15 @@ void ChordLayout::layoutChords3(const std::vector<Chord*>& chords,
         }
 
         double minDotPosX = 0.0;
+        const bool hasCross = chord->hasCrossStaffNotes();
 
         std::vector<Note*> chordNotes = chord->notes();
         std::sort(chordNotes.begin(), chordNotes.end(),
                   [](Note* n1, const Note* n2) ->bool { return n1->line() < n2->line(); });
         for (Note* note : chordNotes) {
+            if (hasCross && note->vStaffIdx() != staff->idx()) {
+                continue;
+            }
             double noteX = 0.0;
             if (!isJianpu) {
                 if (note->ldata()->mirror()) {
@@ -3278,7 +3350,8 @@ void ChordLayout::layoutChords3(const std::vector<Chord*>& chords,
 
             const double dotX = noteX + note->headBodyWidth() + chord->pos().x();
             if (chord->dots()) {
-                const size_t idx = (VOICES * (chord->staffIdx() - staff->idx() + 1)) + chord->voice();
+                const int staffDiff = std::clamp(static_cast<int>(chord->staffIdx()) - static_cast<int>(staff->idx()), -1, 1);
+                const size_t idx = static_cast<size_t>(VOICES * (staffDiff + 1)) + chord->voice();
                 dotPos.at(idx) = std::max(dotPos.at(idx), dotX);
             }
 
@@ -3936,7 +4009,13 @@ void ChordLayout::fillShape(const Chord* item, ChordRest::LayoutData* ldata)
         shape.add(spanArpeggio->shape().translate(spanArpPos));
     }
 
+    const bool hasCross = item->hasCrossStaffNotes();
+    const staff_idx_t chordStaffIdx = item->vStaffIdx();
+
     for (Note* note : item->notes()) {
+        if (hasCross && note->vStaffIdx() != chordStaffIdx) {
+            continue;
+        }
         shape.add(note->shape().translate(note->pos()));
     }
 
@@ -3945,6 +4024,9 @@ void ChordLayout::fillShape(const Chord* item, ChordRest::LayoutData* ldata)
     }
 
     for (const NoteParenthesisInfo* parenInfo : item->noteParentheses()) {
+        if (hasCross && !parenInfo->notes().empty() && parenInfo->notes().front()->vStaffIdx() != chordStaffIdx) {
+            continue;
+        }
         Parenthesis* leftParen = parenInfo->leftParen();
         Parenthesis* rightParen = parenInfo->rightParen();
 
@@ -3965,6 +4047,9 @@ void ChordLayout::fillShape(const Chord* item, ChordRest::LayoutData* ldata)
     shape.add(chordRestShape(item));      // add lyrics
 
     for (const LedgerLine* l : item->ledgerLines()) {
+        if (hasCross && l->vStaffIdx() != chordStaffIdx) {
+            continue;
+        }
         shape.add(l->shape().translate(l->pos()));
     }
 
@@ -3999,6 +4084,42 @@ void ChordLayout::fillShape(const Chord* item, ChordRest::LayoutData* ldata)
     }
 
     ldata->setShape(shape);
+}
+
+Shape ChordLayout::shapeForStaff(const Chord* item, staff_idx_t staffIdx)
+{
+    if (staffIdx == item->vStaffIdx()) {
+        return item->shape();
+    }
+
+    Shape shape(Shape::Type::Composite);
+    for (const Note* note : item->notes()) {
+        if (note->vStaffIdx() == staffIdx) {
+            shape.add(note->shape().translate(note->pos()));
+        }
+    }
+
+    for (const NoteParenthesisInfo* parenInfo : item->noteParentheses()) {
+        if (parenInfo->notes().empty() || parenInfo->notes().front()->vStaffIdx() != staffIdx) {
+            continue;
+        }
+        const Parenthesis* leftParen = parenInfo->leftParen();
+        const Parenthesis* rightParen = parenInfo->rightParen();
+        if (leftParen && leftParen->addToSkyline()) {
+            shape.add(leftParen->shape().translate(leftParen->pos()));
+        }
+        if (rightParen && rightParen->addToSkyline()) {
+            shape.add(rightParen->shape().translate(rightParen->pos()));
+        }
+    }
+
+    for (const LedgerLine* l : item->ledgerLines()) {
+        if (l->vStaffIdx() == staffIdx) {
+            shape.add(l->shape().translate(l->pos()));
+        }
+    }
+
+    return shape;
 }
 
 void ChordLayout::fillShape(const MeasureRepeat* item, MeasureRepeat::LayoutData* ldata, const LayoutConfiguration&)

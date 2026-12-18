@@ -1169,29 +1169,38 @@ void Chord::cmdUpdateNotes(AccidentalState* as, staff_idx_t staffIdx)
     if (staffGroup == StaffGroup::STANDARD) {
         const std::vector<Chord*> gnb(graceNotesBefore());
         for (Chord* ch : gnb) {
-            if (ch->vStaffIdx() != staffIdx) {
-                continue;
-            }
+            bool updatedGrace = false;
             std::vector<Note*> notes(ch->notes());        // we need a copy!
             for (Note* note : notes) {
-                note->updateAccidental(as);
-            }
-            ch->sortNotes();
-        }
-        if (vStaffIdx() == staffIdx) {
-            std::vector<Note*> lnotes(notes());      // we need a copy!
-            for (Note* note : lnotes) {
-                if (note->tieBackNonPartial() && note->tpc() == note->tieBack()->startNote()->tpc()) {
-                    // same pitch
-                    if (note->accidental() && note->accidental()->role() == AccidentalRole::AUTO) {
-                        // not courtesy
-                        // TODO: remove accidental only if note is not
-                        // on new system
-                        score()->undoRemoveElement(note->accidental());
-                    }
+                if (note->vStaffIdx() != staffIdx) {
+                    continue;
                 }
                 note->updateAccidental(as);
+                updatedGrace = true;
             }
+            if (updatedGrace || ch->vStaffIdx() == staffIdx) {
+                ch->sortNotes();
+            }
+        }
+        bool updatedMain = false;
+        std::vector<Note*> lnotes(notes());      // we need a copy!
+        for (Note* note : lnotes) {
+            if (note->vStaffIdx() != staffIdx) {
+                continue;
+            }
+            if (note->tieBackNonPartial() && note->tpc() == note->tieBack()->startNote()->tpc()) {
+                // same pitch
+                if (note->accidental() && note->accidental()->role() == AccidentalRole::AUTO) {
+                    // not courtesy
+                    // TODO: remove accidental only if note is not
+                    // on new system
+                    score()->undoRemoveElement(note->accidental());
+                }
+            }
+            note->updateAccidental(as);
+            updatedMain = true;
+        }
+        if (vStaffIdx() == staffIdx) {
             for (Articulation* art : m_articulations) {
                 if (!art->isOrnament()) {
                     continue;
@@ -1208,18 +1217,24 @@ void Chord::cmdUpdateNotes(AccidentalState* as, staff_idx_t staffIdx)
                     }
                 }
             }
+        }
+        if (updatedMain || vStaffIdx() == staffIdx) {
             sortNotes();
         }
         const std::vector<Chord*> gna(graceNotesAfter());
         for (Chord* ch : gna) {
-            if (ch->vStaffIdx() != staffIdx) {
-                continue;
-            }
+            bool updatedGrace = false;
             std::vector<Note*> notes(ch->notes());        // we need a copy!
             for (Note* note : notes) {
+                if (note->vStaffIdx() != staffIdx) {
+                    continue;
+                }
                 note->updateAccidental(as);
+                updatedGrace = true;
             }
-            ch->sortNotes();
+            if (updatedGrace || ch->vStaffIdx() == staffIdx) {
+                ch->sortNotes();
+            }
         }
     } else if (staffGroup == StaffGroup::PERCUSSION) {
         const Instrument* instrument = originPart()->instrument(this->tick());

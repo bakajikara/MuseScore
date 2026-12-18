@@ -128,6 +128,13 @@ void SegmentLayout::checkStaffMoveValidity(const Segment& segment, track_idx_t s
             if (cr->staffMove() || cr->storedStaffMove()) {
                 cr->checkStaffMoveValidity();
             }
+            if (cr->isChord()) {
+                for (Note* note : toChord(cr)->notes()) {
+                    if (note->staffMove() || note->storedStaffMove()) {
+                        note->checkStaffMoveValidity();
+                    }
+                }
+            }
         }
     }
 }

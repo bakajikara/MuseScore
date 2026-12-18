@@ -29,6 +29,7 @@
 #include "../editing/editspanner.h"
 #include "../editing/navigation.h"
 #include "types/typesconv.h"
+#include "rendering/score/chordlayout.h"
 #include "rendering/score/tlayout.h"
 
 #include "accidental.h"
@@ -2661,6 +2662,14 @@ void Segment::createShape(staff_idx_t staffIdx)
             // Non-standard trills display a cue note that we must add to shape here
             if (e->isChord()) {
                 addArticulationsToShape(toChord(e), s);
+            }
+        } else if (e->isChord()) {
+            const Chord* chord = toChord(e);
+            if (chord->hasNotesOnStaff(staffIdx)) {
+                setVisible(true);
+                if (chord->addToSkyline()) {
+                    s.add(rendering::score::ChordLayout::shapeForStaff(chord, staffIdx).translate(chord->pos() + chord->staffOffset()));
+                }
             }
         }
     }
