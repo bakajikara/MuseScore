@@ -25,6 +25,7 @@
 #include "transaction/undoablecommand.h"
 
 #include "../dom/chord.h"
+#include "../dom/note.h"
 #include "../dom/parenthesis.h"
 
 namespace mu::engraving {
@@ -70,6 +71,24 @@ public:
     UNDO_TYPE(CommandType::ChangeChordStaffMove)
     UNDO_NAME("ChangeChordStaffMove")
     UNDO_CHANGED_OBJECTS({ chordRest })
+};
+
+class ChangeNoteStaffMove : public UndoableCommand
+{
+    OBJECT_ALLOCATOR(engraving, ChangeNoteStaffMove)
+
+    Note* note = nullptr;
+    int staffMove = 0;
+
+    void flip() override;
+
+public:
+    ChangeNoteStaffMove(Note* n, int v)
+        : note(n), staffMove(v) {}
+
+    UNDO_TYPE(CommandType::ChangeNoteStaffMove)
+    UNDO_NAME("ChangeNoteStaffMove")
+    UNDO_CHANGED_OBJECTS({ note })
 };
 
 class SwapCR : public UndoableCommand

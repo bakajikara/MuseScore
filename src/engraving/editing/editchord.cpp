@@ -377,6 +377,38 @@ void ChangeChordStaffMove::flip()
 }
 
 //---------------------------------------------------------
+//   ChangeNoteStaffMove
+//---------------------------------------------------------
+
+void ChangeNoteStaffMove::flip()
+{
+    int v = note->staffMove();
+    staff_idx_t oldStaff = note->vStaffIdx();
+
+    note->setStaffMove(staffMove);
+    note->checkStaffMoveValidity();
+    if (Chord* chord = note->chord()) {
+        chord->triggerLayout();
+    }
+    if (note->vStaffIdx() == oldStaff) {
+        return;
+    }
+
+    for (EngravingObject* e : note->linkList()) {
+        Note* n = toNote(e);
+        if (n == note) {
+            continue;
+        }
+        n->setStaffMove(staffMove);
+        n->checkStaffMoveValidity();
+        if (Chord* linkedChord = n->chord()) {
+            linkedChord->triggerLayout();
+        }
+    }
+    staffMove = v;
+}
+
+//---------------------------------------------------------
 //   SwapCR
 //---------------------------------------------------------
 
