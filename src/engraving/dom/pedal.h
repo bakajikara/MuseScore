@@ -81,6 +81,7 @@ public:
     bool connect45HookToNext() const;
     bool hasRosetteEnd() const;
     bool alignRosetteToEndSegment() const;
+    bool canExtendAcrossSystemBreak() const;
 
     friend class PedalLine;
 };

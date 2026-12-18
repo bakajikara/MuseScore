@@ -6183,7 +6183,13 @@ void TLayout::layoutTextLineBaseSegment(TextLineBaseSegment* item, LayoutContext
         item->text()->setPosition(tl->beginTextPosition());
         item->text()->setFontStyle(tl->beginFontStyle());
     } else {
-        item->text()->setXmlText(tl->continueText());
+        const bool suppressContinueText = item->isPedalSegment()
+                                          && item->isEndType()
+                                          && toPedalSegment(item)->pedal()->alignRosetteToEndSegment()
+                                          && item->system()
+                                          && item->system()->firstMeasure()
+                                          && item->spanner()->tick2() == item->system()->firstMeasure()->tick();
+        item->text()->setXmlText(suppressContinueText ? String() : tl->continueText());
         item->text()->setFamily(tl->continueFontFamily());
         item->text()->setSize(tl->continueFontSize());
         item->text()->setSymbolScale(tl->continueTextMusicalSymbolsScale());
@@ -7019,7 +7025,7 @@ SpannerSegment* TLayout::layoutSystemSLine(SLine* line, System* system, LayoutCo
         if (line->tick2() < etick) {
             sst = SpannerSegmentType::SINGLE;
         } else if (line->tick2() == etick) {
-            if (line->isPedal() && toPedal(line)->connect45HookToNext()) {
+            if (line->isPedal() && toPedal(line)->canExtendAcrossSystemBreak()) {
                 sst = SpannerSegmentType::BEGIN;
             } else {
                 sst = SpannerSegmentType::SINGLE;
@@ -7031,7 +7037,7 @@ SpannerSegment* TLayout::layoutSystemSLine(SLine* line, System* system, LayoutCo
             line->setPlacementBasedOnVoiceAssignment(ctx.conf().styleV(Sid::dynamicsHairpinVoiceBasedPlacement).value<DirectionV>());
         }
     } else if (line->tick() < stick
-               && (line->tick2() > etick || (line->tick2() == etick && line->isPedal() && toPedal(line)->connect45HookToNext()))) {
+               && (line->tick2() > etick || (line->tick2() == etick && line->isPedal() && toPedal(line)->canExtendAcrossSystemBreak()))) {
         sst = SpannerSegmentType::MIDDLE;
     } else {
         //

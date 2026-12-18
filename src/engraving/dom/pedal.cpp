@@ -267,6 +267,11 @@ bool Pedal::alignRosetteToEndSegment() const
     return true;
 }
 
+bool Pedal::canExtendAcrossSystemBreak() const
+{
+    return connect45HookToNext() || alignRosetteToEndSegment();
+}
+
 double Pedal::rosetteEndCenterOffsetX(const Segment* endSeg) const
 {
     auto chordCenterOffsetX = [](const Chord* chord) -> double {
