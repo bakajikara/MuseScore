@@ -1071,6 +1071,7 @@ EngravingItem* ChordRest::nextSegmentElement()
 void ChordRest::scanElements(std::function<void(EngravingItem*)> func)
 {
     if (m_beam && (m_beam->elements().front() == this)
+        && !m_beam->isCrossSystem()
         && !measure()->stemless(staffIdx())) {
         m_beam->scanElements(func);
     }

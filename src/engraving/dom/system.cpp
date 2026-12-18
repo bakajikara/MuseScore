@@ -166,6 +166,11 @@ System::~System()
             ss->setSystem(nullptr);
         }
     }
+    for (BeamSegment* bs : beamSegments()) {
+        if (bs->system() == this) {
+            bs->setSystem(nullptr);
+        }
+    }
     for (MeasureBase* mb : measures()) {
         if (mb->system() == this) {
             mb->setSystem(nullptr);
@@ -209,6 +214,12 @@ void System::clear()
         }
     }
     m_spannerSegments.clear();
+    for (BeamSegment* bs : m_beamSegments) {
+        if (bs->system() == this) {
+            bs->setSystem(nullptr);
+        }
+    }
+    m_beamSegments.clear();
     // _systemDividers are reused
 }
 
@@ -259,6 +270,7 @@ EngravingItemList System::accessibleChildren() const
     EngravingItemList children = EngravingItem::accessibleChildren();
     children.insert(children.end(), m_ml.begin(), m_ml.end());
     children.insert(children.end(), m_spannerSegments.begin(), m_spannerSegments.end());
+    children.insert(children.end(), m_beamSegments.begin(), m_beamSegments.end());
 
     return children;
 }
@@ -526,6 +538,8 @@ void System::add(EngravingItem* el)
         toMeasureBase(el)->setSystem(this);
     } else if (el->isSpannerSegment()) {
         toSpannerSegment(el)->setSystem(this);
+    } else if (el->isBeamSegment()) {
+        toBeamSegment(el)->setSystem(this);
     } else if (!el->isBeam()) {   // a beam's placement is derived from its elements
         el->setOwnershipParent(this);
     }
@@ -542,6 +556,14 @@ void System::add(EngravingItem* el)
     case ElementType::BEAM:
         score()->addElement(el);
         break;
+    case ElementType::BEAM_SEGMENT:
+    {
+        BeamSegment* bs = toBeamSegment(el);
+        if (!muse::contains(m_beamSegments, bs)) {
+            m_beamSegments.push_back(bs);
+        }
+    }
+    break;
 
     case ElementType::BRACKET: {
         Bracket* b   = toBracket(el);
@@ -631,6 +653,15 @@ void System::remove(EngravingItem* el)
     case ElementType::BEAM:
         score()->removeElement(el);
         break;
+    case ElementType::BEAM_SEGMENT:
+    {
+        BeamSegment* bs = toBeamSegment(el);
+        muse::remove(m_beamSegments, bs);
+        if (bs->system() == this) {
+            bs->setSystem(nullptr);
+        }
+    }
+    break;
     case ElementType::BRACKET:
     {
         Bracket* b = toBracket(el);
@@ -844,6 +875,17 @@ void System::scanElements(std::function<void(EngravingItem*)> func)
         if ((score()->staff(staffIdx)->show() && m_staves[staffIdx]->show() && v) || spanner->isVolta()
             || spanner->systemFlag()) {
             ss->scanElements(func);
+        }
+    }
+
+    for (BeamSegment* bs : m_beamSegments) {
+        Beam* beam = bs->beam();
+        if (!beam) {
+            continue;
+        }
+        staff_idx_t staffIdx = bs->staffIdx();
+        if (staffIdx < m_staves.size() && score()->staff(staffIdx)->show() && m_staves[staffIdx]->show()) {
+            bs->scanElements(func);
         }
     }
 }

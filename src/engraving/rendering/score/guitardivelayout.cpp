@@ -491,7 +491,8 @@ void GuitarDiveLayout::layoutScoop(GuitarBendSegment* item)
     }
 
     Shape chordShape = startNote->chord()->shape();
-    chordShape.removeTypes({ ElementType::GUITAR_BEND, ElementType::GUITAR_BEND_SEGMENT, ElementType::BEAM });
+    chordShape.removeTypes({ ElementType::GUITAR_BEND, ElementType::GUITAR_BEND_SEGMENT, ElementType::BEAM,
+                             ElementType::BEAM_SEGMENT });
 
     double xMove = -HorizontalSpacing::minHorizontalDistance(Shape(bbox.translated(0.0, startNote->y())), chordShape, spatium) - leftPad;
 

@@ -201,6 +201,7 @@ void PaddingTable::update(const MStyle& style)
 
     // This is needed for beamlets, not beams themselves
     table[ElementType::BEAM].fill(0.35 * spatium);
+    table[ElementType::BEAM_SEGMENT] = table[ElementType::BEAM];
 
     table[ElementType::TREMOLO_SINGLECHORD] = table[ElementType::BEAM];
 

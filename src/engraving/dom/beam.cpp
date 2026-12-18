@@ -84,6 +84,108 @@ EngravingItem* Beam::accessibleParentItem() const
     return score()->dummy()->rootItem();
 }
 
+EngravingItemList Beam::accessibleChildren() const
+{
+    EngravingItemList children = EngravingItem::accessibleChildren();
+    muse::remove_if(children, [](EngravingItem* item) {
+        return item->isBeamSegment() && toBeamSegment(item)->system();
+    });
+
+    return children;
+}
+
+void Beam::setSelected(bool f)
+{
+    EngravingItem::setSelected(f);
+    for (size_t i = 0; i < m_activeBeamSegmentCount && i < m_beamSegments.size(); ++i) {
+        BeamSegment* seg = m_beamSegments[i];
+        if (seg && seg->selected() != f) {
+            seg->EngravingItem::setSelected(f);
+        }
+    }
+}
+
+void Beam::setVisible(bool f)
+{
+    EngravingItem::setVisible(f);
+    for (BeamSegment* seg : m_beamSegments) {
+        if (seg && seg->visible() != f) {
+            seg->EngravingItem::setVisible(f);
+        }
+    }
+}
+
+void Beam::setColor(const Color& col)
+{
+    EngravingItem::setColor(col);
+    for (BeamSegment* seg : m_beamSegments) {
+        if (seg && seg->color() != col) {
+            seg->EngravingItem::setColor(col);
+        }
+    }
+}
+
+void Beam::setZ(int val)
+{
+    EngravingItem::setZ(val);
+    for (BeamSegment* seg : m_beamSegments) {
+        if (seg && seg->z() != val) {
+            seg->EngravingItem::setZ(val);
+        }
+    }
+}
+
+void Beam::ensureBeamSegments(size_t count)
+{
+    while (m_beamSegments.size() < count) {
+        BeamSegment* seg = new BeamSegment(this);
+        seg->setTrack(track());
+        seg->EngravingItem::setVisible(visible());
+        seg->EngravingItem::setColor(color());
+        seg->EngravingItem::setZ(z());
+        seg->EngravingItem::setSelected(selected());
+        m_beamSegments.push_back(seg);
+    }
+
+    for (size_t i = count; i < m_beamSegments.size(); ++i) {
+        BeamSegment* seg = m_beamSegments[i];
+        if (seg->selected() && score()) {
+            score()->selection().remove(seg);
+        }
+        seg->moveToSystem(nullptr);
+        seg->clearBeamLineSegments();
+        seg->elements().clear();
+    }
+
+    m_activeBeamSegmentCount = count;
+}
+
+void Beam::detachBeamSegments()
+{
+    for (BeamSegment* seg : m_beamSegments) {
+        if (seg->selected() && score()) {
+            score()->selection().remove(seg);
+        }
+        seg->moveToSystem(nullptr);
+        seg->clearBeamLineSegments();
+        seg->elements().clear();
+    }
+    m_activeBeamSegmentCount = 0;
+}
+
+BeamSegment* Beam::beamSegmentForSystem(const System* sys) const
+{
+    if (!sys) {
+        return nullptr;
+    }
+    for (size_t i = 0; i < m_activeBeamSegmentCount && i < m_beamSegments.size(); ++i) {
+        if (m_beamSegments[i]->system() == sys) {
+            return m_beamSegments[i];
+        }
+    }
+    return nullptr;
+}
+
 //---------------------------------------------------------
 //   Beam
 //---------------------------------------------------------
@@ -117,10 +219,18 @@ Beam::~Beam()
     // delete all references from chords
     //
     for (ChordRest* cr : m_elements) {
+        cr->setBeamlet(nullptr);
         cr->setBeam(nullptr);
     }
 
-    clearBeamLineSegments();
+    for (BeamSegment* seg : m_beamSegments) {
+        seg->elements().clear();
+    }
+    muse::DeleteAll(m_beamSegments);
+    m_beamSegments.clear();
+    m_activeBeamSegmentCount = 0;
+
+    BeamBase::clearBeamLineSegments();
 
     muse::DeleteAll(m_fragments);
     m_fragments.clear();
@@ -207,7 +317,13 @@ const Chord* Beam::findChordWithCustomStemDirection() const
 
 const BeamLineSegment* Beam::topLevelLineSegmentForElement(const ChordRest* element) const
 {
-    const std::vector<BeamLineSegment*>& segments = beamLineSegments();
+    const std::vector<BeamLineSegment*>* segmentsPtr = &beamLineSegments();
+    if (isCrossSystem() && element && element->measure()) {
+        if (const BeamSegment* sysSeg = beamSegmentForSystem(element->measure()->system())) {
+            segmentsPtr = &sysSeg->beamLineSegments();
+        }
+    }
+    const std::vector<BeamLineSegment*>& segments = *segmentsPtr;
     size_t segmentsSize = segments.size();
 
     IF_ASSERT_FAILED(segmentsSize > 0) {
@@ -539,7 +655,15 @@ PairF Beam::beamPos() const
     if (m_fragments.empty()) {
         return PairF(0.0, 0.0);
     }
-    BeamFragment* f = m_fragments.back();
+    return beamPos(m_fragments.size() - 1);
+}
+
+PairF Beam::beamPos(size_t fragIdx) const
+{
+    if (m_fragments.empty()) {
+        return PairF(0.0, 0.0);
+    }
+    BeamFragment* f = m_fragments[std::min(fragIdx, m_fragments.size() - 1)];
     int idx = directionIdx();
     double _spatium = spatium();
     return PairF(f->py1[idx] / _spatium, f->py2[idx] / _spatium);
@@ -554,7 +678,15 @@ void Beam::setBeamPos(const PairF& bp)
     if (m_fragments.empty()) {
         m_fragments.push_back(new BeamFragment);
     }
-    BeamFragment* f = m_fragments.back();
+    setBeamPos(bp, m_fragments.size() - 1);
+}
+
+void Beam::setBeamPos(const PairF& bp, size_t fragIdx)
+{
+    while (m_fragments.size() <= fragIdx) {
+        m_fragments.push_back(new BeamFragment);
+    }
+    BeamFragment* f = m_fragments[fragIdx];
     int idx = directionIdx();
     setUserModified(true);
     setGenerated(false);
@@ -576,8 +708,9 @@ void Beam::setNoSlope(bool b)
     if (m_noSlope) {
         int idx = directionIdx();
         if (userModified()) {
-            BeamFragment* f = m_fragments.back();
-            f->py1[idx] = f->py2[idx] = (f->py1[idx] + f->py2[idx]) * 0.5;
+            for (BeamFragment* f : m_fragments) {
+                f->py1[idx] = f->py2[idx] = (f->py1[idx] + f->py2[idx]) * 0.5;
+            }
         }
     }
 }
@@ -835,7 +968,9 @@ void Beam::clearBeamLineSegments()
 BeamLineSegment::BeamLineSegment(EngravingItem* b)
     : parentElement(b)
 {
-    DO_ASSERT(parentElement->isType(ElementType::BEAM) || parentElement->isType(ElementType::TREMOLO_TWOCHORD));
+    DO_ASSERT(parentElement->isType(ElementType::BEAM)
+              || parentElement->isType(ElementType::BEAM_SEGMENT)
+              || parentElement->isType(ElementType::TREMOLO_TWOCHORD));
 }
 
 Shape BeamLineSegment::shape() const
@@ -843,9 +978,15 @@ Shape BeamLineSegment::shape() const
     Shape shape;
     PointF startPoint = line.p1();
     PointF endPoint = line.p2();
-    double _beamWidth = parentElement->isBeam()
-                        ? item_cast<const Beam*>(parentElement)->m_beamWidth
-                        : item_cast<const TremoloTwoChord*>(parentElement)->ldata()->beamWidth;
+    double _beamWidth = 0.0;
+    if (parentElement->isBeam()) {
+        _beamWidth = item_cast<const Beam*>(parentElement)->m_beamWidth;
+    } else if (parentElement->isBeamSegment()) {
+        const Beam* b = item_cast<const BeamSegment*>(parentElement)->beam();
+        _beamWidth = b ? b->m_beamWidth : 0.0;
+    } else {
+        _beamWidth = item_cast<const TremoloTwoChord*>(parentElement)->ldata()->beamWidth;
+    }
     // This is the case of right-beamlets
     if (startPoint.x() > endPoint.x()) {
         std::swap(startPoint, endPoint);
@@ -877,4 +1018,369 @@ Shape BeamLineSegment::shape() const
         shape.add(rect, parentElement);
     }
     return shape;
+}
+
+//---------------------------------------------------------
+//   BeamSegment
+//---------------------------------------------------------
+
+BeamSegment::BeamSegment(Beam* parent)
+    : EngravingItem(ElementType::BEAM_SEGMENT, parent, ElementFlag::ON_STAFF | ElementFlag::MOVABLE)
+{
+}
+
+BeamSegment::BeamSegment(const BeamSegment& s)
+    : EngravingItem(s)
+{
+    m_segmentType = s.m_segmentType;
+    m_fragmentIdx = s.m_fragmentIdx;
+    m_startAnchor = s.m_startAnchor;
+    m_endAnchor = s.m_endAnchor;
+    m_slope = s.m_slope;
+}
+
+BeamSegment::~BeamSegment()
+{
+    moveToSystem(nullptr);
+    clearBeamLineSegments();
+}
+
+void BeamSegment::moveToSystem(System* s)
+{
+    if (m_system == s) {
+        return;
+    }
+    if (m_system) {
+        m_system->remove(this);
+    }
+    m_system = s;
+    if (s) {
+        s->add(this);
+    }
+}
+
+EngravingItem* BeamSegment::layoutParent() const
+{
+    return m_system;
+}
+
+EngravingItem* BeamSegment::accessibleParentItem() const
+{
+    if (!m_system) {
+        if (EngravingItem* owner = ownershipParentItem()) {
+            return owner;
+        }
+    }
+
+    return EngravingItem::accessibleParentItem();
+}
+
+void BeamSegment::clearBeamLineSegments()
+{
+    for (ChordRest* cr : m_elements) {
+        if (cr) {
+            cr->setBeamlet(nullptr);
+        }
+    }
+    muse::DeleteAll(m_beamLineSegments);
+    m_beamLineSegments.clear();
+}
+
+void BeamSegment::addSkyline(Skyline& sk) const
+{
+    if (m_beamLineSegments.empty() || !addToSkyline()) {
+        return;
+    }
+
+    sk.add(m_beamLineSegments.front()->shape());
+}
+
+Fraction BeamSegment::tick() const
+{
+    if (!m_elements.empty() && m_elements.front()->segment()) {
+        return m_elements.front()->segment()->tick();
+    }
+    const Beam* b = beam();
+    return b ? b->tick() : Fraction(0, 1);
+}
+
+Fraction BeamSegment::rtick() const
+{
+    if (!m_elements.empty() && m_elements.front()->segment()) {
+        return m_elements.front()->segment()->rtick();
+    }
+    const Beam* b = beam();
+    return b ? b->rtick() : Fraction(0, 1);
+}
+
+double BeamSegment::mag() const
+{
+    const Beam* b = beam();
+    return b ? b->mag() : EngravingItem::mag();
+}
+
+bool BeamSegment::collectForDrawing() const
+{
+    const Beam* b = beam();
+    if (!b || !m_system || m_beamLineSegments.empty()) {
+        return false;
+    }
+    return EngravingItem::collectForDrawing();
+}
+
+void BeamSegment::spatiumChanged(double oldValue, double newValue)
+{
+    Beam* b = beam();
+    if (!b || !b->userModified() || m_fragmentIdx >= b->beamFragments().size()) {
+        return;
+    }
+    int idx = b->directionIdx();
+    double diff = newValue / oldValue;
+    BeamFragment* f = b->beamFragments()[m_fragmentIdx];
+    f->py1[idx] *= diff;
+    f->py2[idx] *= diff;
+}
+
+void BeamSegment::reset()
+{
+    if (Beam* b = beam()) {
+        b->reset();
+    }
+}
+
+void BeamSegment::triggerLayout() const
+{
+    if (const Beam* b = beam()) {
+        b->triggerLayout();
+    }
+}
+
+std::vector<PointF> BeamSegment::gripsPositions(const EditData&) const
+{
+    const Beam* b = beam();
+    if (!b || m_beamLineSegments.empty()) {
+        return {};
+    }
+
+    int idx = b->directionIdx();
+    double y = pagePos().y();
+    double sysX = m_system ? m_system->x() : 0.0;
+    double beamStartX = m_startAnchor.x() + sysX;
+    double beamEndX = m_endAnchor.x() + sysX;
+
+    double y1 = m_startAnchor.y();
+    double y2 = m_endAnchor.y();
+    if (m_fragmentIdx < b->beamFragments().size()) {
+        const BeamFragment* f = b->beamFragments()[m_fragmentIdx];
+        y1 = f->py1[idx] + y;
+        y2 = f->py2[idx] + y;
+    }
+
+    double middleX = (beamStartX + beamEndX) * 0.5;
+    double middleY = (y1 + y2) * 0.5;
+
+    return {
+        PointF(beamStartX, y1),
+        PointF(beamEndX, y2),
+        PointF(middleX, middleY)
+    };
+}
+
+void BeamSegment::startEdit(EditData&)
+{
+}
+
+void BeamSegment::dragGrip(EditData& ed)
+{
+    Beam* b = beam();
+    if (!b || m_fragmentIdx >= b->beamFragments().size()) {
+        return;
+    }
+
+    int idx = b->directionIdx();
+    double dy = ed.delta.y();
+    BeamFragment* f = b->beamFragments()[m_fragmentIdx];
+    double y1 = f->py1[idx];
+    double y2 = f->py2[idx];
+
+    if (ed.curGrip == Grip::MIDDLE || b->noSlope()) {
+        y1 += dy;
+        y2 += dy;
+    } else if (ed.curGrip == Grip::START) {
+        y1 += dy;
+    } else if (ed.curGrip == Grip::END) {
+        y2 += dy;
+    } else {
+        UNREACHABLE;
+        return;
+    }
+
+    double _spatium = b->spatium();
+    b->undoChangeProperty(Pid::USER_MODIFIED, true);
+    undoChangeProperty(Pid::BEAM_POS, PairF(y1 / _spatium, y2 / _spatium));
+    b->undoChangeProperty(Pid::GENERATED, false);
+
+    triggerLayout();
+}
+
+RectF BeamSegment::drag(EditData& ed)
+{
+    Beam* b = beam();
+    if (!b || m_fragmentIdx >= b->beamFragments().size()) {
+        return canvasBoundingRect();
+    }
+
+    int idx = b->directionIdx();
+    double dy = ed.pos.y() - ed.lastPos.y();
+    BeamFragment* f = b->beamFragments()[m_fragmentIdx];
+    double y1 = f->py1[idx] + dy;
+    double y2 = f->py2[idx] + dy;
+
+    double _spatium = b->spatium();
+    b->undoChangeProperty(Pid::USER_MODIFIED, true);
+    undoChangeProperty(Pid::BEAM_POS, PairF(y1 / _spatium, y2 / _spatium));
+    b->undoChangeProperty(Pid::GENERATED, false);
+
+    triggerLayout();
+
+    return canvasBoundingRect();
+}
+
+void BeamSegment::startDrag(EditData&)
+{
+}
+
+bool BeamSegment::acceptDrop(EditData& data) const
+{
+    const Beam* b = beam();
+    return b ? b->acceptDrop(data) : false;
+}
+
+EngravingItem* BeamSegment::drop(Transaction& tx, EditData& data)
+{
+    Beam* b = beam();
+    return b ? b->drop(tx, data) : nullptr;
+}
+
+void BeamSegment::setSelected(bool f)
+{
+    EngravingItem::setSelected(f);
+    if (Beam* b = beam(); b && b->selected() != f) {
+        b->setSelected(f);
+    }
+}
+
+void BeamSegment::setVisible(bool f)
+{
+    if (Beam* b = beam(); b && b->visible() != f) {
+        b->setVisible(f);
+    }
+    EngravingItem::setVisible(f);
+}
+
+void BeamSegment::setColor(const Color& col)
+{
+    if (Beam* b = beam(); b && b->color() != col) {
+        b->setColor(col);
+    }
+    EngravingItem::setColor(col);
+}
+
+void BeamSegment::setZ(int val)
+{
+    if (Beam* b = beam(); b && b->z() != val) {
+        b->setZ(val);
+    }
+    EngravingItem::setZ(val);
+}
+
+PropertyDelegate BeamSegment::resolvePropertyDelegate(Pid pid) const
+{
+    switch (pid) {
+    case Pid::STEM_DIRECTION:
+    case Pid::BEAM_NO_SLOPE:
+    case Pid::GROW_LEFT:
+    case Pid::GROW_RIGHT:
+    case Pid::BEAM_CROSS_STAFF_MOVE:
+    case Pid::USER_MODIFIED:
+    case Pid::GENERATED:
+    case Pid::VISIBLE:
+    case Pid::COLOR:
+    case Pid::Z:
+    case Pid::POSITION_LINKED_TO_MASTER:
+    case Pid::APPEARANCE_LINKED_TO_MASTER:
+    case Pid::EXCLUDE_FROM_OTHER_PARTS:
+        return PropertyDelegate(beam());
+    default:
+        break;
+    }
+
+    return PropertyDelegate();
+}
+
+PropertyValue BeamSegment::getProperty(Pid propertyId) const
+{
+    if (const PropertyDelegate d = resolvePropertyDelegate(propertyId); d.hasDelegate) {
+        return d.delegate ? d.delegate->getProperty(propertyId) : propertyDefault(propertyId);
+    }
+    if (propertyId == Pid::BEAM_POS) {
+        const Beam* b = beam();
+        return PropertyValue::fromValue(b ? b->beamPos(m_fragmentIdx) : PairF(0.0, 0.0));
+    }
+    return EngravingItem::getProperty(propertyId);
+}
+
+bool BeamSegment::setProperty(Pid propertyId, const PropertyValue& v)
+{
+    if (const PropertyDelegate d = resolvePropertyDelegate(propertyId); d.hasDelegate) {
+        return d.delegate ? d.delegate->setProperty(propertyId, v) : false;
+    }
+    if (propertyId == Pid::BEAM_POS) {
+        Beam* b = beam();
+        if (b && b->userModified()) {
+            b->setBeamPos(v.value<PairF>(), m_fragmentIdx);
+            b->triggerLayout();
+            b->setGenerated(false);
+        }
+        return true;
+    }
+    return EngravingItem::setProperty(propertyId, v);
+}
+
+PropertyValue BeamSegment::propertyDefault(Pid id) const
+{
+    if (const PropertyDelegate d = resolvePropertyDelegate(id); d.hasDelegate) {
+        return d.delegate ? d.delegate->propertyDefault(id) : PropertyValue();
+    }
+    if (id == Pid::BEAM_POS) {
+        const Beam* b = beam();
+        return PropertyValue::fromValue(b ? b->beamPos(m_fragmentIdx) : PairF(0.0, 0.0));
+    }
+    return EngravingItem::propertyDefault(id);
+}
+
+Sid BeamSegment::getPropertyStyle(Pid id) const
+{
+    if (const PropertyDelegate d = resolvePropertyDelegate(id); d.hasDelegate) {
+        return d.delegate ? d.delegate->getPropertyStyle(id) : Sid::NOSTYLE;
+    }
+    return EngravingItem::getPropertyStyle(id);
+}
+
+void BeamSegment::resetProperty(Pid id)
+{
+    if (const PropertyDelegate d = resolvePropertyDelegate(id); d.hasDelegate) {
+        if (d.delegate) {
+            d.delegate->resetProperty(id);
+        }
+        return;
+    }
+    EngravingItem::resetProperty(id);
+}
+
+void BeamSegment::styleChanged()
+{
+    if (Beam* b = beam()) {
+        b->styleChanged();
+    }
 }

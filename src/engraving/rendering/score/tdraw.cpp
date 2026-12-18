@@ -206,6 +206,8 @@ void TDraw::drawItem(const EngravingItem* item, Painter* painter, const PaintOpt
         break;
     case ElementType::BEAM:         draw(item_cast<const Beam*>(item), painter, opt);
         break;
+    case ElementType::BEAM_SEGMENT: draw(item_cast<const BeamSegment*>(item), painter, opt);
+        break;
     case ElementType::BEND:         draw(item_cast<const Bend*>(item), painter, opt);
         break;
     case ElementType::HBOX:         draw(item_cast<const HBox*>(item), painter, opt);
@@ -948,6 +950,35 @@ void TDraw::draw(const Beam* item, Painter* painter, const PaintOptions& opt)
         d = M_PI / 6.0;
     }
     double ww = (item->beamWidth() / 2.0) / sin(M_PI_2 - atan(d));
+
+    for (const BeamLineSegment* bs1 : item->beamLineSegments()) {
+        painter->drawPolygon(
+            PolygonF({
+            PointF(bs1->line.x1(), bs1->line.y1() - ww),
+            PointF(bs1->line.x2(), bs1->line.y2() - ww),
+            PointF(bs1->line.x2(), bs1->line.y2() + ww),
+            PointF(bs1->line.x1(), bs1->line.y1() + ww),
+        }),
+            FillRule::OddEvenFill);
+    }
+}
+
+void TDraw::draw(const BeamSegment* item, Painter* painter, const PaintOptions& opt)
+{
+    TRACE_DRAW_ITEM;
+    if (item->beamLineSegments().empty() || !item->beam()) {
+        return;
+    }
+    painter->setBrush(Brush(item->curColor(opt)));
+    painter->setNoPen();
+
+    const LineF bs = item->beamLineSegments().front()->line;
+    const double dx = bs.x2() - bs.x1();
+    double d = muse::RealIsNull(dx) ? 0.0 : (std::abs(bs.y2() - bs.y1())) / std::abs(dx);
+    if (item->beamLineSegments().size() > 1 && d > M_PI / 6.0) {
+        d = M_PI / 6.0;
+    }
+    double ww = (item->beam()->beamWidth() / 2.0) / sin(M_PI_2 - atan(d));
 
     for (const BeamLineSegment* bs1 : item->beamLineSegments()) {
         painter->drawPolygon(
