@@ -298,6 +298,7 @@ Chord::Chord(DummyParentOr<Segment, Chord> parent)
     m_crossMeasure     = CrossMeasure::UNKNOWN;
     m_graceIndex       = 0;
     m_combineVoice     = AutoOnOff::AUTO;
+    m_voiceColumnIndex = VOICE_COLUMN_AUTO;
 }
 
 Chord::Chord(const Chord& c, bool link)
@@ -338,6 +339,7 @@ Chord::Chord(const Chord& c, bool link)
     m_noteType       = c.m_noteType;
     m_crossMeasure   = CrossMeasure::UNKNOWN;
     m_combineVoice     = c.m_combineVoice;
+    m_voiceColumnIndex = c.m_voiceColumnIndex;
 
     if (c.m_stem) {
         add(Factory::copyStem(*(c.m_stem)));
@@ -1668,6 +1670,7 @@ PropertyValue Chord::getProperty(Pid propertyId) const
     case Pid::STEM_DIRECTION:  return PropertyValue::fromValue<DirectionV>(stemDirection());
     case Pid::PLAY: return isChordPlayable();
     case Pid::COMBINE_VOICE: return PropertyValue::fromValue<AutoOnOff>(combineVoice());
+    case Pid::VOICE_COLUMN_INDEX: return voiceColumnIndex();
     case Pid::VISIBLE: return true; // Chord cannot be set invisible, only its elements can
     default:
         return ChordRest::getProperty(propertyId);
@@ -1686,6 +1689,7 @@ PropertyValue Chord::propertyDefault(Pid propertyId) const
     case Pid::STEM_DIRECTION:  return PropertyValue::fromValue<DirectionV>(DirectionV::AUTO);
     case Pid::PLAY: return true;
     case Pid::COMBINE_VOICE: return AutoOnOff::AUTO;
+    case Pid::VOICE_COLUMN_INDEX: return VOICE_COLUMN_AUTO;
     default:
         return ChordRest::propertyDefault(propertyId);
     }
@@ -1693,7 +1697,8 @@ PropertyValue Chord::propertyDefault(Pid propertyId) const
 
 bool Chord::isUserModified() const
 {
-    if (showStemSlash() != propertyDefault(Pid::SHOW_STEM_SLASH).toBool()) {
+    if (showStemSlash() != propertyDefault(Pid::SHOW_STEM_SLASH).toBool()
+        || voiceColumnIndex() != VOICE_COLUMN_AUTO) {
         return true;
     }
 
@@ -1721,6 +1726,9 @@ bool Chord::setProperty(Pid propertyId, const PropertyValue& v)
         break;
     case Pid::COMBINE_VOICE:
         setCombineVoice(v.value<AutoOnOff>());
+        break;
+    case Pid::VOICE_COLUMN_INDEX:
+        setVoiceColumnIndex(v.toInt());
         break;
     default:
         return ChordRest::setProperty(propertyId, v);
@@ -1883,6 +1891,7 @@ void Chord::updateArticulations(const std::set<SymId>& newArticulationIds, Artic
 void Chord::reset()
 {
     undoChangeProperty(Pid::STEM_DIRECTION, DirectionV::AUTO);
+    undoChangeProperty(Pid::VOICE_COLUMN_INDEX, VOICE_COLUMN_AUTO);
     ChordRest::reset();
 }
 

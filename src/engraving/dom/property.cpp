@@ -98,6 +98,7 @@ static constexpr PropertyMetaData propertyList[] = {
     { Pid::HIDE_GENERATED_PARENTHESES,          P_TYPE::BOOL,                      PropertyGroup::NONE,       false, "hideGeneratedParentheses",        QT_TRANSLATE_NOOP("engraving/propertyName", "hide generated parentheses") },
     { Pid::DOT_POSITION,                        P_TYPE::DIRECTION_V,               PropertyGroup::POSITION,   false, "dotPosition",                     QT_TRANSLATE_NOOP("engraving/propertyName", "dot position") },
     { Pid::COMBINE_VOICE,                       P_TYPE::AUTO_ON_OFF,               PropertyGroup::POSITION,   true,  "combineVoice",                    QT_TRANSLATE_NOOP("engraving/propertyName", "combine voice") },
+    { Pid::VOICE_COLUMN_INDEX,                  P_TYPE::INT,                       PropertyGroup::POSITION,   true,  "voiceColumnIndex",                QT_TRANSLATE_NOOP("engraving/propertyName", "voice column index") },
     { Pid::TUNING,                              P_TYPE::REAL,                      PropertyGroup::APPEARANCE, false, "tuning",                          QT_TRANSLATE_NOOP("engraving/propertyName", "tuning") },
     { Pid::PAUSE,                               P_TYPE::REAL,                      PropertyGroup::APPEARANCE, true,  "pause",                           QT_TRANSLATE_NOOP("engraving/propertyName", "pause") },
 

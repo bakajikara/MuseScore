@@ -111,6 +111,7 @@ enum class Pid : short {
     HIDE_GENERATED_PARENTHESES,
     DOT_POSITION,
     COMBINE_VOICE,
+    VOICE_COLUMN_INDEX,
     TUNING,
     PAUSE,
 

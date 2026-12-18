@@ -288,6 +288,10 @@ public:
     bool shouldCombineVoice() const;
     static bool combineVoice(const Chord* chord1, const Chord* chord2);
 
+    static constexpr int VOICE_COLUMN_AUTO = -1;
+    int voiceColumnIndex() const { return m_voiceColumnIndex; }
+    void setVoiceColumnIndex(int v) { m_voiceColumnIndex = v < 0 ? VOICE_COLUMN_AUTO : v; }
+
     PlayEventType playEventType() const { return m_playEventType; }
     void setPlayEventType(PlayEventType v) { m_playEventType = v; }
     std::vector<NoteEventList> getNoteEventLists();
@@ -437,6 +441,7 @@ private:
     bool m_allowKerningBelow = true;
 
     AutoOnOff m_combineVoice = AutoOnOff::AUTO;
+    int m_voiceColumnIndex = VOICE_COLUMN_AUTO;
 
     std::vector<Articulation*> m_articulations;
 };
