@@ -21,14 +21,20 @@
  */
 
 #include <gtest/gtest.h>
+#include <cmath>
+#include <fstream>
 #include <memory>
 
 #include "engraving/dom/beam.h"
 #include "engraving/dom/chord.h"
 #include "engraving/dom/chordrest.h"
+#include "engraving/dom/hook.h"
 #include "engraving/dom/masterscore.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/note.h"
+#include "engraving/dom/page.h"
+#include "engraving/dom/stem.h"
+#include "engraving/dom/system.h"
 #include "engraving/dom/tremolotwochord.h"
 
 #include "engraving/editing/editbeam.h"
@@ -505,4 +511,635 @@ TEST_F(Engraving_BeamTests, drumKitBeam)
     // These chords inherit their direction from the beam
     EXPECT_TRUE(cr2->up() && cr2->stemDirection() == DirectionV::AUTO);
     EXPECT_TRUE(cr3->up() && cr3->stemDirection() == DirectionV::AUTO);
+}
+
+namespace {
+static std::unique_ptr<MasterScore> readInlineScore(const std::string& fileName, const std::string& staffBody,
+                                                    const std::string& extraParts = "", const std::string& extraStaves = "")
+{
+    std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                      "<museScore version=\"4.70\">\n"
+                      "  <Score>\n"
+                      "    <Division>480</Division>\n"
+                      "    <Style><Spatium>1.764</Spatium></Style>\n"
+                      "    <Part>\n"
+                      "      <Staff id=\"1\"><StaffType group=\"pitched\"><name>stdNormal</name></StaffType></Staff>\n"
+                      + extraParts
+                      + "      <trackName>Piano</trackName>\n"
+                        "      <Instrument id=\"piano\"><trackName>Piano</trackName></Instrument>\n"
+                        "    </Part>\n"
+                        "    <Staff id=\"1\">\n"
+                      + staffBody
+                      + "    </Staff>\n"
+                      + extraStaves
+                      + "  </Score>\n"
+                        "</museScore>\n";
+
+    std::ofstream out(fileName, std::ios::binary | std::ios::trunc);
+    out.write(xml.data(), static_cast<std::streamsize>(xml.size()));
+    out.close();
+
+    return std::unique_ptr<MasterScore>(ScoreRW::readScore(muse::io::path_t(fileName), true));
+}
+
+static std::vector<ChordRest*> collectAllChordRests(MasterScore* score, track_idx_t track = 0)
+{
+    std::vector<ChordRest*> result;
+    for (Measure* m = score->firstMeasure(); m; m = m->nextMeasure()) {
+        for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+            if (ChordRest* cr = s->cr(track)) {
+                result.push_back(cr);
+            }
+        }
+    }
+    return result;
+}
+} // namespace
+
+TEST_F(Engraving_BeamTests, crossSystemBeamSlopeAndHeightContinuity)
+{
+    // Ascending [C4, D4] | lineBreak | [E4, F4]: exit Y == entry Y and slopes match
+    {
+        auto score = readInlineScore("cross_sys_ascending.mscx",
+                                     "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                     "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                     "</voice></Measure>"
+                                     "<Measure><voice>"
+                                     "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "</voice></Measure>");
+        ASSERT_TRUE(score);
+        ASSERT_EQ(score->systems().size(), 2u);
+
+        auto crs = collectAllChordRests(score.get());
+        ASSERT_EQ(crs.size(), 6u);
+        Beam* beam = crs[1]->beam();
+        ASSERT_TRUE(beam);
+        EXPECT_EQ(beam->elements().size(), 4u);
+        EXPECT_EQ(crs[2]->beam(), beam);
+        EXPECT_EQ(crs[3]->beam(), beam);
+        EXPECT_EQ(crs[4]->beam(), beam);
+        EXPECT_TRUE(beam->isCrossSystem());
+        ASSERT_EQ(beam->activeBeamSegmentCount(), 2u);
+
+        BeamSegment* seg0 = beam->beamSegments()[0];
+        BeamSegment* seg1 = beam->beamSegments()[1];
+        EXPECT_EQ(seg0->segmentType(), SpannerSegmentType::BEGIN);
+        EXPECT_EQ(seg1->segmentType(), SpannerSegmentType::END);
+        EXPECT_EQ(seg0->system(), score->systems()[0]);
+        EXPECT_EQ(seg1->system(), score->systems()[1]);
+        ASSERT_FALSE(seg0->beamLineSegments().empty());
+        ASSERT_FALSE(seg1->beamLineSegments().empty());
+
+        const LineF line0 = seg0->beamLineSegments().front()->line;
+        const LineF line1 = seg1->beamLineSegments().front()->line;
+        EXPECT_GT(line0.x2(), line0.x1());
+        EXPECT_GT(line1.x2(), line1.x1());
+        EXPECT_NEAR(line0.y2(), line1.y1(), 1e-4);
+        EXPECT_NEAR(seg0->slope(), seg1->slope(), 1e-5);
+        EXPECT_LT(seg0->slope(), 0.0);
+    }
+
+    // Mountain shape [C4, D4] | lineBreak | [F4, E4]: must stay flat like an unbroken beam
+    {
+        auto score = readInlineScore("cross_sys_mountain.mscx",
+                                     "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                     "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                     "</voice></Measure>"
+                                     "<Measure><voice>"
+                                     "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "</voice></Measure>");
+        ASSERT_TRUE(score);
+        ASSERT_EQ(score->systems().size(), 2u);
+
+        auto crs = collectAllChordRests(score.get());
+        Beam* beam = crs[1]->beam();
+        ASSERT_TRUE(beam);
+        ASSERT_EQ(beam->activeBeamSegmentCount(), 2u);
+
+        BeamSegment* seg0 = beam->beamSegments()[0];
+        BeamSegment* seg1 = beam->beamSegments()[1];
+        EXPECT_NEAR(seg0->slope(), 0.0, 1e-5);
+        EXPECT_NEAR(seg1->slope(), 0.0, 1e-5);
+        EXPECT_NEAR(seg0->beamLineSegments().front()->line.y2(), seg1->beamLineSegments().front()->line.y1(), 1e-4);
+    }
+}
+
+TEST_F(Engraving_BeamTests, crossSystemBeamSingleNoteStubs)
+{
+    // 1 + 1 stub across system break: no hooks, two valid stub segments
+    auto score = readInlineScore("cross_sys_1plus1.mscx",
+                                 "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                 "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                 "<Rest><durationType>quarter</durationType></Rest>"
+                                 "<Rest><durationType>eighth</durationType></Rest>"
+                                 "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                 "</voice></Measure>"
+                                 "<Measure><voice>"
+                                 "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                 "<Rest><durationType>eighth</durationType></Rest>"
+                                 "<Rest><durationType>quarter</durationType></Rest>"
+                                 "</voice></Measure>");
+    ASSERT_TRUE(score);
+    ASSERT_EQ(score->systems().size(), 2u);
+
+    auto crs = collectAllChordRests(score.get());
+    Chord* c1 = toChord(crs[2]);
+    Chord* c2 = toChord(crs[3]);
+    ASSERT_TRUE(c1 && c2);
+    EXPECT_EQ(c1->hook(), nullptr);
+    EXPECT_EQ(c2->hook(), nullptr);
+
+    Beam* beam = c1->beam();
+    ASSERT_TRUE(beam);
+    EXPECT_EQ(c2->beam(), beam);
+    EXPECT_TRUE(beam->isCrossSystem());
+    ASSERT_EQ(beam->activeBeamSegmentCount(), 2u);
+
+    BeamSegment* seg0 = beam->beamSegments()[0];
+    BeamSegment* seg1 = beam->beamSegments()[1];
+    ASSERT_EQ(seg0->beamLineSegments().size(), 1u);
+    ASSERT_EQ(seg1->beamLineSegments().size(), 1u);
+    EXPECT_GT(seg0->beamLineSegments()[0]->line.x2() - seg0->beamLineSegments()[0]->line.x1(), 0.0);
+    EXPECT_GT(seg1->beamLineSegments()[0]->line.x2() - seg1->beamLineSegments()[0]->line.x1(), 0.0);
+    EXPECT_FALSE(seg0->beamLineSegments()[0]->isBeamlet);
+    EXPECT_FALSE(seg1->beamLineSegments()[0]->isBeamlet);
+    EXPECT_NEAR(seg0->beamLineSegments()[0]->line.y2(), seg1->beamLineSegments()[0]->line.y1(), 1e-4);
+
+    // 1 + 2 stub across system break
+    {
+        auto score1N = readInlineScore("cross_sys_1plus2.mscx",
+                                       "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                       "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                       "<Rest><durationType>quarter</durationType></Rest>"
+                                       "<Rest><durationType>eighth</durationType></Rest>"
+                                       "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                       "</voice></Measure>"
+                                       "<Measure><voice>"
+                                       "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                       "<Chord><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                       "<Rest><durationType>quarter</durationType></Rest>"
+                                       "</voice></Measure>");
+        ASSERT_TRUE(score1N);
+        auto crs1N = collectAllChordRests(score1N.get());
+        Chord* firstChord = toChord(crs1N[2]);
+        ASSERT_TRUE(firstChord && firstChord->beam());
+        EXPECT_EQ(firstChord->hook(), nullptr);
+        EXPECT_TRUE(firstChord->beam()->isCrossSystem());
+        EXPECT_EQ(firstChord->beam()->activeBeamSegmentCount(), 2u);
+        EXPECT_FALSE(firstChord->beam()->beamSegments()[0]->beamLineSegments().empty());
+        EXPECT_FALSE(firstChord->beam()->beamSegments()[0]->beamLineSegments()[0]->isBeamlet);
+    }
+
+    // 2 + 1 stub across system break
+    {
+        auto scoreN1 = readInlineScore("cross_sys_2plus1.mscx",
+                                       "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                       "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                       "<Rest><durationType>quarter</durationType></Rest>"
+                                       "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                       "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                       "</voice></Measure>"
+                                       "<Measure><voice>"
+                                       "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                       "<Rest><durationType>eighth</durationType></Rest>"
+                                       "<Rest><durationType>quarter</durationType></Rest>"
+                                       "</voice></Measure>");
+        ASSERT_TRUE(scoreN1);
+        auto crsN1 = collectAllChordRests(scoreN1.get());
+        Chord* lastChord = toChord(crsN1[3]);
+        ASSERT_TRUE(lastChord && lastChord->beam());
+        EXPECT_EQ(lastChord->hook(), nullptr);
+        EXPECT_TRUE(lastChord->beam()->isCrossSystem());
+        EXPECT_EQ(lastChord->beam()->activeBeamSegmentCount(), 2u);
+        EXPECT_FALSE(lastChord->beam()->beamSegments()[1]->beamLineSegments().empty());
+        EXPECT_FALSE(lastChord->beam()->beamSegments()[1]->beamLineSegments()[0]->isBeamlet);
+    }
+}
+
+TEST_F(Engraving_BeamTests, crossSystemBeamLevelsAndRestBeaming)
+{
+    // 16th notes with MID vs BEGIN16
+    auto make16thScore = [](const std::string& name, const std::string& mode) {
+        return readInlineScore(name,
+                               "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                               "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                               "<Rest><durationType>quarter</durationType></Rest>"
+                               "<Rest><durationType>eighth</durationType></Rest>"
+                               "<Chord><durationType>16th</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                               "<Chord><durationType>16th</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                               "</voice></Measure>"
+                               "<Measure><voice>"
+                               "<Chord><BeamMode>" + mode + "</BeamMode><durationType>16th</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>"
+                               "<Chord><durationType>16th</durationType><Note><pitch>69</pitch><tpc>17</tpc></Note></Chord>"
+                               "<Rest><durationType>eighth</durationType></Rest>"
+                               "<Rest><durationType>quarter</durationType></Rest>"
+                               "</voice></Measure>");
+    };
+
+    {
+        auto scoreMid = make16thScore("cross_sys_16_mid.mscx", "mid");
+        ASSERT_TRUE(scoreMid);
+        auto crs = collectAllChordRests(scoreMid.get());
+        Beam* beam = crs[2]->beam();
+        ASSERT_TRUE(beam && beam->isCrossSystem());
+        BeamSegment* seg0 = beam->beamSegments()[0];
+        BeamSegment* seg1 = beam->beamSegments()[1];
+        ASSERT_EQ(seg0->beamLineSegments().size(), 2u);
+        ASSERT_EQ(seg1->beamLineSegments().size(), 2u);
+        EXPECT_NEAR(seg0->beamLineSegments()[0]->line.x2(), seg0->beamLineSegments()[1]->line.x2(), 1e-4);
+        EXPECT_NEAR(seg1->beamLineSegments()[0]->line.x1(), seg1->beamLineSegments()[1]->line.x1(), 1e-4);
+    }
+
+    {
+        auto scoreB16 = make16thScore("cross_sys_16_begin16.mscx", "begin16");
+        ASSERT_TRUE(scoreB16);
+        auto crs = collectAllChordRests(scoreB16.get());
+        Beam* beam = crs[2]->beam();
+        ASSERT_TRUE(beam && beam->isCrossSystem());
+        BeamSegment* seg0 = beam->beamSegments()[0];
+        BeamSegment* seg1 = beam->beamSegments()[1];
+        ASSERT_EQ(seg0->beamLineSegments().size(), 2u);
+        ASSERT_EQ(seg1->beamLineSegments().size(), 2u);
+        // Level 0 crosses to system edge, level 1 stops at the chord
+        EXPECT_GT(seg0->beamLineSegments()[0]->line.x2(), seg0->beamLineSegments()[1]->line.x2());
+        EXPECT_LT(seg1->beamLineSegments()[0]->line.x1(), seg1->beamLineSegments()[1]->line.x1());
+    }
+
+    // 32nd notes with BEGIN32: levels 0 and 1 cross, level 2 stops at the chord
+    {
+        auto scoreB32 = readInlineScore("cross_sys_32_begin32.mscx",
+                                        "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                        "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                        "<Rest><durationType>quarter</durationType></Rest>"
+                                        "<Rest><durationType>eighth</durationType></Rest>"
+                                        "<Rest><durationType>16th</durationType></Rest>"
+                                        "<Chord><durationType>32nd</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                        "<Chord><durationType>32nd</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                                        "</voice></Measure>"
+                                        "<Measure><voice>"
+                                        "<Chord><BeamMode>begin32</BeamMode><durationType>32nd</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>"
+                                        "<Chord><durationType>32nd</durationType><Note><pitch>69</pitch><tpc>17</tpc></Note></Chord>"
+                                        "<Rest><durationType>16th</durationType></Rest>"
+                                        "<Rest><durationType>eighth</durationType></Rest>"
+                                        "<Rest><durationType>quarter</durationType></Rest>"
+                                        "</voice></Measure>");
+        ASSERT_TRUE(scoreB32);
+        auto crs = collectAllChordRests(scoreB32.get());
+        Beam* beam = crs[3]->beam();
+        ASSERT_TRUE(beam && beam->isCrossSystem());
+        BeamSegment* seg0 = beam->beamSegments()[0];
+        BeamSegment* seg1 = beam->beamSegments()[1];
+        ASSERT_EQ(seg0->beamLineSegments().size(), 3u);
+        ASSERT_EQ(seg1->beamLineSegments().size(), 3u);
+        EXPECT_NEAR(seg0->beamLineSegments()[0]->line.x2(), seg0->beamLineSegments()[1]->line.x2(), 1e-4);
+        EXPECT_GT(seg0->beamLineSegments()[1]->line.x2(), seg0->beamLineSegments()[2]->line.x2());
+        EXPECT_NEAR(seg1->beamLineSegments()[0]->line.x1(), seg1->beamLineSegments()[1]->line.x1(), 1e-4);
+        EXPECT_LT(seg1->beamLineSegments()[1]->line.x1(), seg1->beamLineSegments()[2]->line.x1());
+    }
+
+    // Beamed rest crossing system break: [16th, 8th rest(mid)] | lineBreak | [16th(mid)]
+    {
+        auto scoreRest = readInlineScore("cross_sys_rest.mscx",
+                                         "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                         "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                         "<Rest><durationType>quarter</durationType></Rest>"
+                                         "<Rest><durationType>16th</durationType></Rest>"
+                                         "<Chord><durationType>16th</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                         "<Rest><BeamMode>mid</BeamMode><durationType>eighth</durationType></Rest>"
+                                         "</voice></Measure>"
+                                         "<Measure><voice>"
+                                         "<Chord><BeamMode>mid</BeamMode><durationType>16th</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>"
+                                         "<Rest><durationType>16th</durationType></Rest>"
+                                         "<Rest><durationType>eighth</durationType></Rest>"
+                                         "<Rest><durationType>quarter</durationType></Rest>"
+                                         "</voice></Measure>");
+        ASSERT_TRUE(scoreRest);
+        auto crs = collectAllChordRests(scoreRest.get());
+        Beam* beam = crs[2]->beam();
+        ASSERT_TRUE(beam && beam->isCrossSystem());
+        EXPECT_EQ(crs[3]->beam(), beam);
+        EXPECT_EQ(crs[4]->beam(), beam);
+        // Both level 0 and level 1 cross through the 8th rest
+        EXPECT_EQ(beam->beamSegments()[0]->beamLineSegments().size(), 2u);
+        EXPECT_EQ(beam->beamSegments()[1]->beamLineSegments().size(), 2u);
+    }
+}
+
+TEST_F(Engraving_BeamTests, crossSystemBeamPageBreakSectionBreakAndVBox)
+{
+    // Page break preserves beam across pages with independent BspTree & accessibility links
+    {
+        auto score = readInlineScore("cross_sys_pagebreak.mscx",
+                                     "<Measure><LayoutBreak><subtype>page</subtype></LayoutBreak><voice>"
+                                     "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                     "</voice></Measure>"
+                                     "<Measure><voice>"
+                                     "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "</voice></Measure>");
+        ASSERT_TRUE(score);
+        ASSERT_EQ(score->pages().size(), 2u);
+
+        auto crs = collectAllChordRests(score.get());
+        Beam* beam = crs[1]->beam();
+        ASSERT_TRUE(beam && beam->isCrossSystem());
+        ASSERT_EQ(beam->activeBeamSegmentCount(), 2u);
+
+        BeamSegment* seg0 = beam->beamSegments()[0];
+        BeamSegment* seg1 = beam->beamSegments()[1];
+        Page* page0 = score->pages()[0];
+        Page* page1 = score->pages()[1];
+
+        EXPECT_EQ(seg0->findAncestor(ElementType::PAGE), page0);
+        EXPECT_EQ(seg1->findAncestor(ElementType::PAGE), page1);
+        EXPECT_EQ(seg0->accessibleParentItem(), seg0->system());
+        EXPECT_EQ(seg1->accessibleParentItem(), seg1->system());
+        EXPECT_TRUE(muse::contains(seg0->system()->accessibleChildren(), static_cast<EngravingItem*>(seg0)));
+        EXPECT_TRUE(muse::contains(seg1->system()->accessibleChildren(), static_cast<EngravingItem*>(seg1)));
+
+        const PointF p0 = seg0->pageBoundingRect().center();
+        const PointF p1 = seg1->pageBoundingRect().center();
+        EXPECT_TRUE(muse::contains(page0->items(p0), static_cast<EngravingItem*>(seg0)));
+        EXPECT_TRUE(muse::contains(page1->items(p1), static_cast<EngravingItem*>(seg1)));
+    }
+
+    // Section break must still break the beam
+    {
+        auto score = readInlineScore("cross_sys_sectionbreak.mscx",
+                                     "<Measure><LayoutBreak><subtype>section</subtype></LayoutBreak><voice>"
+                                     "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                     "</voice></Measure>"
+                                     "<Measure><voice>"
+                                     "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "</voice></Measure>");
+        ASSERT_TRUE(score);
+        auto crs = collectAllChordRests(score.get());
+        EXPECT_NE(crs[1]->beam(), crs[3]->beam());
+    }
+
+    // VBox between measures must still break the beam
+    {
+        auto score = readInlineScore("cross_sys_vbox.mscx",
+                                     "<Measure><voice>"
+                                     "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                     "</voice></Measure>"
+                                     "<VBox><height>5</height></VBox>"
+                                     "<Measure><voice>"
+                                     "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "</voice></Measure>");
+        ASSERT_TRUE(score);
+        auto crs = collectAllChordRests(score.get());
+        EXPECT_NE(crs[1]->beam(), crs[3]->beam());
+    }
+}
+
+TEST_F(Engraving_BeamTests, crossSystemBeamThreeSystemsAndFeathered)
+{
+    // 3 systems (BEGIN -> MIDDLE -> END)
+    {
+        auto score = readInlineScore("cross_sys_3systems.mscx",
+                                     "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                     "<TimeSig><sigN>1</sigN><sigD>4</sigD></TimeSig>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                     "</voice></Measure>"
+                                     "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                     "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                                     "</voice></Measure>"
+                                     "<Measure><voice>"
+                                     "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>"
+                                     "<Chord><durationType>eighth</durationType><Note><pitch>69</pitch><tpc>17</tpc></Note></Chord>"
+                                     "</voice></Measure>");
+        ASSERT_TRUE(score);
+        ASSERT_EQ(score->systems().size(), 3u);
+
+        auto crs = collectAllChordRests(score.get());
+        Beam* beam = crs[0]->beam();
+        ASSERT_TRUE(beam && beam->isCrossSystem());
+        ASSERT_EQ(beam->activeBeamSegmentCount(), 3u);
+
+        BeamSegment* seg0 = beam->beamSegments()[0];
+        BeamSegment* seg1 = beam->beamSegments()[1];
+        BeamSegment* seg2 = beam->beamSegments()[2];
+        EXPECT_EQ(seg0->segmentType(), SpannerSegmentType::BEGIN);
+        EXPECT_EQ(seg1->segmentType(), SpannerSegmentType::MIDDLE);
+        EXPECT_EQ(seg2->segmentType(), SpannerSegmentType::END);
+        EXPECT_NEAR(seg0->beamLineSegments()[0]->line.y2(), seg1->beamLineSegments()[0]->line.y1(), 1e-4);
+        EXPECT_NEAR(seg1->beamLineSegments()[0]->line.y2(), seg2->beamLineSegments()[0]->line.y1(), 1e-4);
+        EXPECT_NEAR(seg0->slope(), seg1->slope(), 1e-5);
+        EXPECT_NEAR(seg1->slope(), seg2->slope(), 1e-5);
+    }
+
+    // Feathered 16th beam across system break maintains secondary beam spacing continuity across break
+    {
+        auto score = readInlineScore("cross_sys_feathered.mscx",
+                                     "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                     "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "<Rest><durationType>eighth</durationType></Rest>"
+                                     "<Chord><durationType>16th</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "<Chord><durationType>16th</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "</voice></Measure>"
+                                     "<Measure><voice>"
+                                     "<Chord><BeamMode>mid</BeamMode><durationType>16th</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "<Chord><durationType>16th</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                     "<Rest><durationType>eighth</durationType></Rest>"
+                                     "<Rest><durationType>quarter</durationType></Rest>"
+                                     "</voice></Measure>");
+        ASSERT_TRUE(score);
+        auto crs = collectAllChordRests(score.get());
+        Beam* beam = crs[2]->beam();
+        ASSERT_TRUE(beam && beam->isCrossSystem());
+        beam->setGrowLeft(1.0);
+        beam->setGrowRight(0.0);
+        score->doLayout();
+
+        BeamSegment* seg0 = beam->beamSegments()[0];
+        BeamSegment* seg1 = beam->beamSegments()[1];
+        ASSERT_EQ(seg0->beamLineSegments().size(), 2u);
+        ASSERT_EQ(seg1->beamLineSegments().size(), 2u);
+        const double gapExit = std::abs(seg0->beamLineSegments()[1]->line.y2() - seg0->beamLineSegments()[0]->line.y2());
+        const double gapEntry = std::abs(seg1->beamLineSegments()[1]->line.y1() - seg1->beamLineSegments()[0]->line.y1());
+        EXPECT_GT(gapExit, 0.0);
+        EXPECT_NEAR(gapExit, gapEntry, 1e-4);
+    }
+}
+
+TEST_F(Engraving_BeamTests, crossSystemBeamCrossStaff)
+{
+    auto score = readInlineScore("cross_sys_cross_staff.mscx",
+                                 "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                 "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                 "<Rest><durationType>quarter</durationType></Rest>"
+                                 "<Chord><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                 "<Chord><staffMove>1</staffMove><durationType>eighth</durationType><Note><pitch>55</pitch><tpc>15</tpc></Note></Chord>"
+                                 "</voice></Measure>"
+                                 "<Measure><voice>"
+                                 "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                 "<Chord><staffMove>1</staffMove><durationType>eighth</durationType><Note><pitch>55</pitch><tpc>15</tpc></Note></Chord>"
+                                 "<Rest><durationType>quarter</durationType></Rest>"
+                                 "</voice></Measure>",
+                                 "      <Staff id=\"2\"><StaffType group=\"pitched\"><name>stdNormal</name></StaffType></Staff>\n",
+                                 "    <Staff id=\"2\">"
+                                 "<Measure><voice><TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig><Rest><durationType>measure</durationType><duration>2/4</duration></Rest></voice></Measure>"
+                                 "<Measure><voice><Rest><durationType>measure</durationType><duration>2/4</duration></Rest></voice></Measure>"
+                                 "    </Staff>\n");
+    ASSERT_TRUE(score);
+    ASSERT_EQ(score->systems().size(), 2u);
+
+    auto crs = collectAllChordRests(score.get());
+    Beam* beam = crs[1]->beam();
+    ASSERT_TRUE(beam);
+    EXPECT_TRUE(beam->cross());
+    EXPECT_TRUE(beam->isCrossSystem());
+    ASSERT_EQ(beam->activeBeamSegmentCount(), 2u);
+
+    BeamSegment* seg0 = beam->beamSegments()[0];
+    BeamSegment* seg1 = beam->beamSegments()[1];
+    ASSERT_FALSE(seg0->beamLineSegments().empty());
+    ASSERT_FALSE(seg1->beamLineSegments().empty());
+    EXPECT_NEAR(seg0->beamLineSegments()[0]->line.y2(), seg1->beamLineSegments()[0]->line.y1(), 1e-4);
+}
+
+TEST_F(Engraving_BeamTests, crossSystemBeamViewSwitchAndPartialLayout)
+{
+    auto score = readInlineScore("cross_sys_view_switch.mscx",
+                                 "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                 "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                 "<Rest><durationType>quarter</durationType></Rest>"
+                                 "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                 "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                 "</voice></Measure>"
+                                 "<Measure><voice>"
+                                 "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                 "<Chord><durationType>eighth</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                                 "<Rest><durationType>quarter</durationType></Rest>"
+                                 "</voice></Measure>");
+    ASSERT_TRUE(score);
+    auto crs = collectAllChordRests(score.get());
+    Beam* beam = crs[1]->beam();
+    ASSERT_TRUE(beam && beam->isCrossSystem());
+
+    // Switch to Continuous View -> becomes single-system Beam
+    score->setLayoutMode(LayoutMode::LINE);
+    score->doLayout();
+    EXPECT_FALSE(beam->isCrossSystem());
+    EXPECT_FALSE(beam->beamLineSegments().empty());
+
+    // Switch back to Page View -> restores cross-system BeamSegments
+    score->setLayoutMode(LayoutMode::PAGE);
+    score->doLayout();
+    ASSERT_TRUE(beam->isCrossSystem());
+    ASSERT_EQ(beam->activeBeamSegmentCount(), 2u);
+
+    // Partial layout on measure 2 after raising 3rd note to create a mountain shape -> updates system 1 stub to flat
+    Chord* c3 = toChord(crs[3]);
+    c3->upNote()->setPitch(72);
+    c3->upNote()->setTpcFromPitch();
+    Measure* m2 = c3->measure();
+    score->doLayoutRange(m2->tick(), m2->endTick());
+
+    BeamSegment* seg0 = beam->beamSegments()[0];
+    BeamSegment* seg1 = beam->beamSegments()[1];
+    EXPECT_NEAR(seg0->slope(), 0.0, 1e-5);
+    EXPECT_NEAR(seg1->slope(), 0.0, 1e-5);
+    EXPECT_NEAR(seg0->beamLineSegments()[0]->line.y2(), seg1->beamLineSegments()[0]->line.y1(), 1e-4);
+}
+
+TEST_F(Engraving_BeamTests, crossSystemBeamGripEditFlipAndMscxRoundTrip)
+{
+    auto score = readInlineScore("cross_sys_edit.mscx",
+                                 "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak><voice>"
+                                 "<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>"
+                                 "<Rest><durationType>quarter</durationType></Rest>"
+                                 "<Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                                 "<Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>"
+                                 "</voice></Measure>"
+                                 "<Measure><voice>"
+                                 "<Chord><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>"
+                                 "<Chord><durationType>eighth</durationType><Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>"
+                                 "<Rest><durationType>quarter</durationType></Rest>"
+                                 "</voice></Measure>");
+    ASSERT_TRUE(score);
+    auto crs = collectAllChordRests(score.get());
+    Beam* beam = crs[1]->beam();
+    ASSERT_TRUE(beam && beam->isCrossSystem());
+    ASSERT_EQ(beam->activeBeamSegmentCount(), 2u);
+
+    BeamSegment* seg0 = beam->beamSegments()[0];
+    BeamSegment* seg1 = beam->beamSegments()[1];
+    const PairF origPos0 = beam->beamPos(0);
+    const PairF origPos1 = beam->beamPos(1);
+
+    // Drag END grip on System 2 segment only
+    EditData ed;
+    ed.curGrip = Grip::END;
+    ed.delta = PointF(0.0, -2.0 * beam->spatium());
+    score->startCmd(TranslatableString::untranslatable("Drag cross-system beam segment"));
+    seg1->startEdit(ed);
+    seg1->dragGrip(ed);
+    score->endCmd();
+    score->doLayout();
+
+    EXPECT_TRUE(beam->userModified());
+    EXPECT_NEAR(beam->beamPos(0).first, origPos0.first, 1e-4);
+    EXPECT_NEAR(beam->beamPos(0).second, origPos0.second, 1e-4);
+    EXPECT_NEAR(beam->beamPos(1).first, origPos1.first, 1e-4);
+    EXPECT_NEAR(beam->beamPos(1).second, origPos1.second - 2.0, 1e-4);
+
+    // Undo and redo grip drag cleanly without dangling segment pointers
+    EditData undoEd;
+    score->undoRedo(true, &undoEd);
+    score->doLayout();
+    EXPECT_NEAR(beam->beamPos(1).second, origPos1.second, 1e-4);
+    score->undoRedo(false, &undoEd);
+    score->doLayout();
+    EXPECT_NEAR(beam->beamPos(1).second, origPos1.second - 2.0, 1e-4);
+
+    // Save and reload MSCX: both <Fragment> elements persist
+    ASSERT_TRUE(ScoreRW::saveScore(score.get(), "cross_sys_edit_roundtrip.mscx"));
+    std::unique_ptr<MasterScore> reopened(ScoreRW::readScore("cross_sys_edit_roundtrip.mscx", true));
+    ASSERT_TRUE(reopened);
+    auto reopenedCrs = collectAllChordRests(reopened.get());
+    Beam* reopenedBeam = reopenedCrs[1]->beam();
+    ASSERT_TRUE(reopenedBeam && reopenedBeam->isCrossSystem());
+    EXPECT_TRUE(reopenedBeam->userModified());
+    ASSERT_GE(reopenedBeam->beamFragments().size(), 2u);
+    EXPECT_NEAR(reopenedBeam->beamPos(0).second, origPos0.second, 1e-2);
+    EXPECT_NEAR(reopenedBeam->beamPos(1).second, origPos1.second - 2.0, 1e-2);
+
+    // Flip with seg1 selected flips the whole logical Beam
+    const bool wasUp = beam->up();
+    score->select(seg1, SelectType::SINGLE);
+    score->startCmd(TranslatableString::untranslatable("Flip cross-system beam segment"));
+    Flip::flip(score->transactionManager()->currentOrDummyTransaction(), score.get());
+    score->endCmd();
+    score->doLayout();
+    EXPECT_NE(beam->up(), wasUp);
+    EXPECT_EQ(seg0->beam(), beam);
 }
