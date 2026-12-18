@@ -57,6 +57,7 @@ class Pedal final : public TextLineBase
 
     Sid getPropertyStyle(Pid) const override;
     double rosetteEndCenterOffsetX(const Segment* endSeg) const;
+    double startOffsetX(const Segment* startSeg) const;
 
 protected:
     Sid defaultPosSid() const override;
@@ -76,8 +77,10 @@ public:
     LineSegment* createLineSegment() override;
     PropertyValue propertyDefault(Pid propertyId) const override;
     bool setProperty(Pid propertyId, const PropertyValue& v) override;
+    void triggerLayout() const override;
 
     Pedal* findNextInStaff() const;
+    Pedal* findPrevInStaff() const;
     bool connect45HookToNext() const;
     bool hasRosetteEnd() const;
     bool alignRosetteToEndSegment() const;

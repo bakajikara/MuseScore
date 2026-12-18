@@ -227,6 +227,34 @@ Pedal* Pedal::findNextInStaff() const
     return nullptr;
 }
 
+Pedal* Pedal::findPrevInStaff() const
+{
+    const Fraction startTick = tick();
+    if (startTick <= Fraction(0, 1)) {
+        return nullptr;
+    }
+
+    auto spanners = score()->spannerMap().findOverlapping(startTick.ticks(), startTick.ticks());
+    for (auto element : spanners) {
+        Spanner* spanner = element.value;
+        if (spanner->isPedal() && spanner != this && spanner->staffIdx() == staffIdx() && spanner->tick2() == startTick) {
+            return toPedal(spanner);
+        }
+    }
+
+    return nullptr;
+}
+
+void Pedal::triggerLayout() const
+{
+    Spanner::triggerLayout();
+    if (score() && !score()->isPaletteScore() && part()) {
+        if (const Pedal* prevPedal = findPrevInStaff()) {
+            prevPedal->Spanner::triggerLayout();
+        }
+    }
+}
+
 bool Pedal::connect45HookToNext() const
 {
     if (endHookType() != HookType::HOOK_45 || hasRosetteEnd()) {
@@ -336,6 +364,32 @@ double Pedal::rosetteEndCenterOffsetX(const Segment* endSeg) const
     return 0.5 * symWidth(SymId::noteheadBlack);
 }
 
+double Pedal::startOffsetX(const Segment* startSeg) const
+{
+    if (beginText() == PEDAL_SYMBOL) {
+        return -0.5 * spatium();
+    }
+    if (beginHookType() == HookType::HOOK_90 || beginHookType() == HookType::HOOK_90T) {
+        return 0.5 * absoluteFromSpatium(lineWidth());
+    }
+    if (beginHookType() == HookType::HOOK_45) {
+        const EngravingItem* item = startElement();
+        if (!item || item->tick() != startSeg->tick()) {
+            item = startSeg->element(track());
+            if (!item) {
+                item = startSeg->firstElement(staffIdx());
+            }
+        }
+        if (item && item->isChord()) {
+            return 0.5 * toChord(item)->downNote()->headWidth();
+        }
+        if (item && item->isRest()) {
+            return toRest(item)->centerX();
+        }
+    }
+    return 0.0;
+}
+
 //---------------------------------------------------------
 //   linePos
 //    return System() coordinates
@@ -351,20 +405,7 @@ PointF Pedal::linePos(Grip grip, System** sys) const
             return PointF();
         }
         *sys = startSeg->measure()->system();
-        double x = startSeg->x() + startSeg->measure()->x();
-        if (beginText() == "<sym>keyboardPedalPed</sym>") {
-            x -= 0.5 * spatium();
-        } else if (beginHookType() == HookType::HOOK_90 || beginHookType() == HookType::HOOK_90T) {
-            x += 0.5 * absoluteFromSpatium(lineWidth());
-        } else if (beginHookType() == HookType::HOOK_45) {
-            EngravingItem* item = startElement();
-            if (item && item->isChord()) {
-                Note* downNote = toChord(item)->downNote();
-                x += 0.5 * downNote->headWidth();
-            } else if (item && item->isRest()) {
-                x += toRest(item)->centerX();
-            }
-        }
+        double x = startSeg->x() + startSeg->measure()->x() + startOffsetX(startSeg);
         return PointF(x, 0.0);
     }
 
@@ -403,7 +444,11 @@ PointF Pedal::linePos(Grip grip, System** sys) const
     double x = endSeg->x() + endSeg->measure()->x();
 
     const Pedal* nextPedal = findNextInStaff();
-    x -= (endSeg->isChordRestType() && nextPedal ? 1.25 : 0.75) * spatium();
+    if (hasRosetteEnd() && nextPedal && !endSeg->isEndBarLineType()) {
+        x += nextPedal->startOffsetX(endSeg) - 0.75 * spatium();
+    } else {
+        x -= (endSeg->isChordRestType() && nextPedal ? 1.25 : 0.75) * spatium();
+    }
 
     return PointF(x, 0.0);
 }
