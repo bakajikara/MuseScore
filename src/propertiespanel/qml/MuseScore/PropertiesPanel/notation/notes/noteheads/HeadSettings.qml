@@ -204,6 +204,42 @@ FocusableItem {
                         { text: qsTrc("propertiespanel", "Off"), value: CommonTypes.AUTO_ON_OFF_OFF }
                     ]
                 }
+
+                DropdownPropertyView {
+                    id: voiceColumnSection
+
+                    titleText: qsTrc("propertiespanel", "Voice column index")
+                    propertyItem: root.chordModel ? root.chordModel.voiceColumnIndex : null
+
+                    navigationName: "VoiceColumnIndexSection"
+                    navigationPanel: root.navigationPanel
+                    navigationRowStart: centerStavesSection.navigationRowEnd + 1
+
+                    model: [
+                        { text: qsTrc("propertiespanel", "Auto"), value: -1 },
+                        { text: "0", value: 0 },
+                        { text: "1", value: 1 },
+                        { text: "2", value: 2 },
+                        { text: "3", value: 3 }
+                    ]
+                }
+
+                FlatButton {
+                    id: swapVoiceColumnsButton
+
+                    width: parent.width
+
+                    text: qsTrc("propertiespanel", "Swap voice column order")
+                    enabled: root.chordModel ? root.chordModel.canSwapVoiceColumns : false
+
+                    navigation.name: "SwapVoiceColumnsButton"
+                    navigation.panel: root.navigationPanel
+                    navigation.row: voiceColumnSection.navigationRowEnd + 1
+
+                    onClicked: {
+                        root.chordModel?.swapVoiceColumns?.()
+                    }
+                }
             }
         }
     }

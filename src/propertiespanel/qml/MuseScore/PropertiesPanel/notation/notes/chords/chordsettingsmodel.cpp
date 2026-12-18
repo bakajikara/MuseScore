@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
  *
@@ -21,6 +21,8 @@
  */
 #include "chordsettingsmodel.h"
 
+#include "engraving/editing/editchord.h"
+#include "notation/inotationinteraction.h"
 #include "translation.h"
 
 using namespace mu::propertiespanel;
@@ -44,6 +46,7 @@ void ChordSettingsModel::createProperties()
     });
 
     m_combineVoice = buildPropertyItem(Pid::COMBINE_VOICE);
+    m_voiceColumnIndex = buildPropertyItem(Pid::VOICE_COLUMN_INDEX);
     m_showStemSlash = buildPropertyItem(Pid::SHOW_STEM_SLASH);
 }
 
@@ -57,8 +60,10 @@ void ChordSettingsModel::loadProperties()
     loadPropertyItem(m_isStemless);
     loadPropertyItem(m_showStemSlash);
     loadPropertyItem(m_combineVoice);
+    loadPropertyItem(m_voiceColumnIndex);
     updateShowStemSlashVisible();
     updateShowStemSlashEnabled();
+    updateCanSwapVoiceColumns();
 }
 
 PropertyItem* ChordSettingsModel::isStemless() const
@@ -76,6 +81,11 @@ PropertyItem* ChordSettingsModel::combineVoice() const
     return m_combineVoice;
 }
 
+PropertyItem* ChordSettingsModel::voiceColumnIndex() const
+{
+    return m_voiceColumnIndex;
+}
+
 bool ChordSettingsModel::showStemSlashVisible() const
 {
     return m_showStemSlashVisible;
@@ -84,6 +94,21 @@ bool ChordSettingsModel::showStemSlashVisible() const
 bool ChordSettingsModel::showStemSlashEnabled() const
 {
     return m_showStemSlashEnabled;
+}
+
+bool ChordSettingsModel::canSwapVoiceColumns() const
+{
+    return m_canSwapVoiceColumns;
+}
+
+void ChordSettingsModel::swapVoiceColumns()
+{
+    auto notation = currentNotation();
+    if (!notation || !notation->interaction()) {
+        return;
+    }
+
+    notation->interaction()->swapVoiceColumns();
 }
 
 void ChordSettingsModel::updateShowStemSlashVisible()
@@ -118,6 +143,12 @@ void ChordSettingsModel::updateShowStemSlashEnabled()
     setShowStemSlashEnabled(enabled);
 }
 
+void ChordSettingsModel::updateCanSwapVoiceColumns()
+{
+    std::vector<EngravingItem*> elements(m_elementList.begin(), m_elementList.end());
+    setCanSwapVoiceColumns(EditChord::canSwapVoiceColumns(elements));
+}
+
 void ChordSettingsModel::setShowStemSlashVisible(bool visible)
 {
     if (visible == m_showStemSlashVisible) {
@@ -136,4 +167,14 @@ void ChordSettingsModel::setShowStemSlashEnabled(bool enabled)
 
     m_showStemSlashEnabled = enabled;
     emit showStemSlashEnabledChanged(m_showStemSlashEnabled);
+}
+
+void ChordSettingsModel::setCanSwapVoiceColumns(bool canSwap)
+{
+    if (canSwap == m_canSwapVoiceColumns) {
+        return;
+    }
+
+    m_canSwapVoiceColumns = canSwap;
+    emit canSwapVoiceColumnsChanged(m_canSwapVoiceColumns);
 }

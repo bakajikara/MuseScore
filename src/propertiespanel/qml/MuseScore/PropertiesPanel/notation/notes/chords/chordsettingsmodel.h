@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
  *
@@ -35,9 +35,11 @@ class ChordSettingsModel : public PropertiesPanelAbstractModel
     Q_PROPERTY(mu::propertiespanel::PropertyItem * isStemless READ isStemless CONSTANT)
     Q_PROPERTY(mu::propertiespanel::PropertyItem * showStemSlash READ showStemSlash CONSTANT)
     Q_PROPERTY(mu::propertiespanel::PropertyItem * combineVoice READ combineVoice CONSTANT)
+    Q_PROPERTY(mu::propertiespanel::PropertyItem * voiceColumnIndex READ voiceColumnIndex CONSTANT)
 
     Q_PROPERTY(bool showStemSlashVisible READ showStemSlashVisible NOTIFY showStemSlashVisibleChanged)
     Q_PROPERTY(bool showStemSlashEnabled READ showStemSlashEnabled NOTIFY showStemSlashEnabledChanged)
+    Q_PROPERTY(bool canSwapVoiceColumns READ canSwapVoiceColumns NOTIFY canSwapVoiceColumnsChanged)
 
 public:
     explicit ChordSettingsModel(QObject* parent, const muse::modularity::ContextPtr& iocCtx, IElementRepositoryService* repository);
@@ -45,17 +47,23 @@ public:
     PropertyItem* isStemless() const;
     PropertyItem* showStemSlash() const;
     PropertyItem* combineVoice() const;
+    PropertyItem* voiceColumnIndex() const;
 
     bool showStemSlashVisible() const;  //  chord is grace
     bool showStemSlashEnabled() const;  //  chord is not stemless
+    bool canSwapVoiceColumns() const;
+
+    Q_INVOKABLE void swapVoiceColumns();
 
 public slots:
     void setShowStemSlashVisible(bool showStemSlashVisible);
     void setShowStemSlashEnabled(bool showStemSlashEnabled);
+    void setCanSwapVoiceColumns(bool canSwapVoiceColumns);
 
 signals:
     void showStemSlashVisibleChanged(bool showStemSlashVisible);
     void showStemSlashEnabledChanged(bool showStemSlashEnabled);
+    void canSwapVoiceColumnsChanged(bool canSwapVoiceColumns);
 
 private:
     void createProperties() override;
@@ -64,12 +72,15 @@ private:
 
     void updateShowStemSlashVisible();
     void updateShowStemSlashEnabled();
+    void updateCanSwapVoiceColumns();
 
     PropertyItem* m_isStemless = nullptr;
     PropertyItem* m_showStemSlash = nullptr;
     PropertyItem* m_combineVoice = nullptr;
+    PropertyItem* m_voiceColumnIndex = nullptr;
 
     bool m_showStemSlashVisible = false;
     bool m_showStemSlashEnabled = false;
+    bool m_canSwapVoiceColumns = false;
 };
 }
