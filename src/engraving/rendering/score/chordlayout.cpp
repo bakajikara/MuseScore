@@ -2636,6 +2636,101 @@ void ChordLayout::calculateChordOffsets(Segment* segment, staff_idx_t staffIdx, 
         }
     }
 
+    const bool isJianpu = staff->isJianpuStaff(segment->tick());
+    if (!isTab && !isJianpu && (!muse::RealIsNull(offsetInfo.downOffset) || !muse::RealIsNull(offsetInfo.upOffset))) {
+        auto noteHorizontalSpan = [&](const Note* note) -> std::pair<double, double> {
+            const Chord* chord = note->chord();
+            double overlapMirror = 0.0;
+            if (const Stem* stem = chord->stem()) {
+                overlapMirror = stem->lineWidthMag();
+            } else if (chord->durationType().headType() == NoteHeadType::HEAD_WHOLE) {
+                overlapMirror = ctx.conf().styleAbsolute(Sid::stemWidth) * chord->mag();
+            }
+
+            double noteX = 0.0;
+            if (note->ldata()->mirror()) {
+                if (chord->up()) {
+                    noteX = StemLayout::stemPosX(chord) - overlapMirror;
+                } else {
+                    noteX = -note->headBodyWidth() + overlapMirror;
+                }
+            } else if (chord->up()) {
+                noteX = chord->noteHeadWidth() - note->headBodyWidth();
+            }
+
+            const double width = std::max(note->headBodyWidth(), note->bboxRightPos());
+            return { noteX, noteX + width };
+        };
+
+        const double mirroredGap = 0.15 * sp;
+        if (!muse::RealIsNull(offsetInfo.downOffset)) {
+            const double upBaseX = offsetInfo.centerUp;
+            for (const Note* uNote : posInfo.upStemNotes) {
+                if (!uNote->visible()) {
+                    continue;
+                }
+                const double uRight = noteHorizontalSpan(uNote).second;
+                const bool uMirrored = uNote->ldata()->mirror();
+                for (const Note* dNote : posInfo.downStemNotes) {
+                    if (!dNote->visible()) {
+                        continue;
+                    }
+                    const bool dMirrored = dNote->ldata()->mirror();
+                    if (!uMirrored && !dMirrored) {
+                        continue;
+                    }
+                    bool collides = std::abs(uNote->stringOrLine() - dNote->stringOrLine()) <= 1;
+                    // Check if a mirrored up-stem notehead extends into the opposing down-stem
+                    if (!collides && uMirrored && dNote->chord()->stem()) {
+                        const int downStemLen = static_cast<int>(std::round(dNote->chord()->stem()->ldata()->bbox().height() / sp * 2));
+                        const int stemTop = dNote->chord()->upNote()->stringOrLine();
+                        const int stemBottom = dNote->chord()->downNote()->stringOrLine() + downStemLen;
+                        if (uNote->stringOrLine() >= stemTop && uNote->stringOrLine() <= stemBottom) {
+                            collides = true;
+                        }
+                    }
+                    if (!collides) {
+                        continue;
+                    }
+                    const double dLeft = noteHorizontalSpan(dNote).first;
+                    const double requiredDownOffset = upBaseX + uRight + mirroredGap - dLeft - offsetInfo.centerAdjustDown;
+                    if (requiredDownOffset > offsetInfo.downOffset) {
+                        offsetInfo.downOffset = requiredDownOffset;
+                        offsetInfo.tracksToAdjust.insert({ uNote->track(), dNote->track() });
+                    }
+                }
+            }
+        } else if (!muse::RealIsNull(offsetInfo.upOffset)) {
+            const double downBaseX = offsetInfo.centerDown;
+            for (const Note* dNote : posInfo.downStemNotes) {
+                if (!dNote->visible()) {
+                    continue;
+                }
+                const double dRight = noteHorizontalSpan(dNote).second;
+                const bool dMirrored = dNote->ldata()->mirror();
+                for (const Note* uNote : posInfo.upStemNotes) {
+                    if (!uNote->visible()) {
+                        continue;
+                    }
+                    const bool uMirrored = uNote->ldata()->mirror();
+                    if (!dMirrored && !uMirrored) {
+                        continue;
+                    }
+                    if (std::abs(dNote->stringOrLine() - uNote->stringOrLine()) > 1) {
+                        continue;
+                    }
+                    const double uLeft = noteHorizontalSpan(uNote).first;
+                    const double requiredUpOffset = downBaseX + dRight + mirroredGap - uLeft
+                                                    - offsetInfo.centerAdjustUp - offsetInfo.oversizeUp;
+                    if (requiredUpOffset > offsetInfo.upOffset) {
+                        offsetInfo.upOffset = requiredUpOffset;
+                        offsetInfo.tracksToAdjust.insert({ dNote->track(), uNote->track() });
+                    }
+                }
+            }
+        }
+    }
+
     // adjust for dots
     if ((posInfo.upDots && !posInfo.downDots) || (posInfo.downDots && !posInfo.upDots)) {
         // only one sets of dots
