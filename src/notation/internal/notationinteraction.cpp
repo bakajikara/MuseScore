@@ -63,6 +63,7 @@
 #include "engraving/dom/layoutbreak.h"
 #include "engraving/dom/linkedobjects.h" // IWYU pragma: keep
 #include "engraving/dom/lyrics.h"
+#include "engraving/dom/lyricsslur.h"
 #include "engraving/dom/masterscore.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/measurerepeat.h"
@@ -2833,7 +2834,13 @@ void NotationInteraction::doAddSlur(Transaction& tx, const Slur* slurTemplate)
     endEditSlurToReplace(slurTemplate);
 
     for (const EditSlur::AddedSlur& added : EditSlur::addSlurs(tx, score(), slurTemplate)) {
-        selectAddedSlur(added.slur, added.replacedSlur, added.toNextChord);
+        if (added.slur) {
+            selectAddedSlur(added.slur, added.replacedSlur, added.toNextChord);
+        } else if (added.lyricsSlur && !added.lyricsSlur->segmentsEmpty() && !m_noteInput->isNoteInputMode()) {
+            LyricsSlurSegment* segment = added.lyricsSlur->frontSegment();
+            select({ segment }, SelectType::SINGLE);
+            startEditGrip(segment, Grip::END);
+        }
     }
 }
 

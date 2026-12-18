@@ -22,9 +22,15 @@
 
 #include "editslur.h"
 
+#include <map>
+#include <tuple>
+#include <utility>
+
 #include "../dom/barline.h"
 #include "../dom/chord.h"
 #include "../dom/factory.h"
+#include "../dom/lyrics.h"
+#include "../dom/lyricsslur.h"
 #include "../dom/measure.h"
 #include "../dom/note.h"
 #include "../dom/score.h"
@@ -44,6 +50,7 @@ std::vector<EditSlur::AddedSlur> EditSlur::addSlurs(Transaction& tx, Score* scor
             addedSlurs.push_back(added);
         }
     };
+    const bool allowLyricsSlur = !slurTemplate || slurTemplate->type() == ElementType::SLUR;
 
     ChordRest* firstChordRest = nullptr;
     ChordRest* secondChordRest = nullptr;
@@ -86,6 +93,12 @@ std::vector<EditSlur::AddedSlur> EditSlur::addSlurs(Transaction& tx, Score* scor
     } else if (sel.isSingle()) {
         if (sel.element()->isNote() && !toNote(sel.element())->isTrillCueNote()) {
             addSlurBetween(toNote(sel.element())->chord(), nullptr);
+        } else if (sel.element()->isLyrics() && allowLyricsSlur) {
+            Lyrics* lyr = toLyrics(sel.element());
+            const AddedSlur added = addLyricsSlur(tx, score, lyr, lyr);
+            if (added.lyricsSlur) {
+                addedSlurs.push_back(added);
+            }
         } else if (sel.element()->isSlurSegment() && slurTemplate && slurTemplate->isHammerOnPullOff()) {
             Slur* slur = toSlurSegment(sel.element())->slur();
             addSlurBetween(slur->startElement(), slur->endElement());
@@ -93,7 +106,12 @@ std::vector<EditSlur::AddedSlur> EditSlur::addSlurs(Transaction& tx, Score* scor
     } else {
         EngravingItem* firstItem = nullptr;
         EngravingItem* secondItem = nullptr;
+        std::vector<Lyrics*> selectedLyrics;
         for (EngravingItem* e : el) {
+            if (e->isLyrics()) {
+                selectedLyrics.push_back(toLyrics(e));
+                continue;
+            }
             if (e->isNote()) {
                 e = toNote(e)->chord();
             }
@@ -110,6 +128,31 @@ std::vector<EditSlur::AddedSlur> EditSlur::addSlurs(Transaction& tx, Score* scor
             }
             if (!secondItem || secondItem->isBefore(e)) {
                 secondItem = e;
+            }
+        }
+
+        if (!firstItem && !selectedLyrics.empty() && allowLyricsSlur) {
+            using VerseKey = std::tuple<staff_idx_t, int, bool>;
+            std::map<VerseKey, std::pair<Lyrics*, Lyrics*>> lyricsByVerse;
+            for (Lyrics* lyr : selectedLyrics) {
+                const VerseKey key(lyr->staffIdx(), lyr->verse(), lyr->placeAbove());
+                auto it = lyricsByVerse.find(key);
+                if (it == lyricsByVerse.end()) {
+                    lyricsByVerse.emplace(key, std::make_pair(lyr, lyr));
+                } else {
+                    if (lyr->tick() < it->second.first->tick()) {
+                        it->second.first = lyr;
+                    }
+                    if (lyr->tick() > it->second.second->tick()) {
+                        it->second.second = lyr;
+                    }
+                }
+            }
+            for (const auto& entry : lyricsByVerse) {
+                const AddedSlur added = addLyricsSlur(tx, score, entry.second.first, entry.second.second);
+                if (added.lyricsSlur) {
+                    addedSlurs.push_back(added);
+                }
             }
         }
 
@@ -184,12 +227,39 @@ EditSlur::AddedSlur EditSlur::addSlur(Transaction&, Score* score, EngravingItem*
     const bool toNextChord = !secondItem;
     Slur* slur = firstChordRest->slur(secondChordRest);
     if (!slur || slur->slurDirection() != DirectionV::AUTO) {
-        return { score->addSlur(firstChordRest, secondChordRest, slurTemplate), false, toNextChord };
+        return { score->addSlur(firstChordRest, secondChordRest, slurTemplate), nullptr, false, toNextChord };
     } else if (slurTemplate && slurTemplate->isHammerOnPullOff()) {
         // Replace existing slur with HOPO
         score->undoRemoveElement(slur);
-        return { score->addSlur(firstChordRest, secondChordRest, slurTemplate), true, toNextChord };
+        return { score->addSlur(firstChordRest, secondChordRest, slurTemplate), nullptr, true, toNextChord };
     }
 
-    return { slur, false, toNextChord };
+    return { slur, nullptr, false, toNextChord };
+}
+
+EditSlur::AddedSlur EditSlur::addLyricsSlur(Transaction&, Score* score, Lyrics* firstLyrics, Lyrics* secondLyrics)
+{
+    if (!firstLyrics) {
+        return {};
+    }
+    if (!secondLyrics) {
+        secondLyrics = firstLyrics;
+    }
+    if (secondLyrics->tick() < firstLyrics->tick()) {
+        std::swap(firstLyrics, secondLyrics);
+    }
+
+    for (const auto& entry : score->spanner()) {
+        Spanner* sp = entry.second;
+        if (!sp->isLyricsSlur()) {
+            continue;
+        }
+        LyricsSlur* existing = toLyricsSlur(sp);
+        if (existing->startElement() == firstLyrics && existing->endElement() == secondLyrics
+            && existing->slurDirection() == DirectionV::AUTO) {
+            return { nullptr, existing, false, false };
+        }
+    }
+
+    return { nullptr, score->addLyricsSlur(firstLyrics, secondLyrics), false, false };
 }

@@ -26,6 +26,8 @@
 
 namespace mu::engraving {
 class EngravingItem;
+class Lyrics;
+class LyricsSlur;
 class Score;
 class Slur;
 class Transaction;
@@ -35,6 +37,7 @@ class EditSlur
 public:
     struct AddedSlur {
         Slur* slur = nullptr;
+        LyricsSlur* lyricsSlur = nullptr;
         // A hammer-on/pull-off replaced the slur that was there
         bool replacedSlur = false;
         // Added without an end, so it goes to the next chord
@@ -49,5 +52,9 @@ public:
     // one end makes it partial. Returns the slur already between them, unless a hammer-on/pull-off replaces it, and no slur
     // when a partial slur would cross into another repeat section
     static AddedSlur addSlur(Transaction& tx, Score* score, EngravingItem* firstItem, EngravingItem* secondItem, const Slur* slurTemplate);
+
+    // Adds a lyrics slur spanning firstLyrics to secondLyrics (or a single syllable when both match).
+    // Returns an existing auto-direction lyrics slur with the same endpoints if already present.
+    static AddedSlur addLyricsSlur(Transaction& tx, Score* score, Lyrics* firstLyrics, Lyrics* secondLyrics);
 };
 }

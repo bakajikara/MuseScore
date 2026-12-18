@@ -57,6 +57,7 @@
 #include "../dom/layoutbreak.h"
 #include "../dom/linkedobjects.h"
 #include "../dom/lyrics.h"
+#include "../dom/lyricsslur.h"
 #include "../dom/marker.h"
 #include "../dom/masterscore.h"
 #include "../dom/measure.h"
@@ -727,6 +728,35 @@ Slur* Score::addSlur(ChordRest* firstChordRest, ChordRest* secondChordRest, cons
     if (firstChordRest == secondChordRest && !(slur->isOutgoing() || slur->isIncoming())) {
         ss->setSlurOffset(Grip::END, PointF(3.0 * firstChordRest->style().spatium(), 0.0));
     }
+    slur->add(ss);
+
+    return slur;
+}
+
+LyricsSlur* Score::addLyricsSlur(Lyrics* firstLyrics, Lyrics* secondLyrics)
+{
+    if (!firstLyrics) {
+        return nullptr;
+    }
+    if (!secondLyrics) {
+        secondLyrics = firstLyrics;
+    }
+    if (secondLyrics->tick() < firstLyrics->tick()) {
+        std::swap(firstLyrics, secondLyrics);
+    }
+
+    LyricsSlur* slur = Factory::createLyricsSlur(score()->dummy());
+    slur->setScore(firstLyrics->score());
+    slur->setTick(firstLyrics->tick());
+    slur->setTick2(secondLyrics->tick());
+    slur->setTrack(firstLyrics->track());
+    slur->setTrack2(secondLyrics->track());
+    slur->setStartElement(firstLyrics);
+    slur->setEndElement(secondLyrics);
+
+    firstLyrics->score()->undoAddElement(slur);
+    SlurTieSegment* ss = slur->newSlurTieSegment();
+    ss->setSpannerSegmentType(SpannerSegmentType::SINGLE);
     slur->add(ss);
 
     return slur;
@@ -1585,6 +1615,7 @@ void Score::deleteItem(EngravingItem* el)
     case ElementType::TEXTLINE_SEGMENT:
     case ElementType::VOLTA_SEGMENT:
     case ElementType::SLUR_SEGMENT:
+    case ElementType::LYRICS_SLUR_SEGMENT:
     case ElementType::TIE_SEGMENT:
     case ElementType::LAISSEZ_VIB_SEGMENT:
     case ElementType::PARTIAL_TIE_SEGMENT:
@@ -4321,6 +4352,7 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
             && et != ElementType::PALM_MUTE
             && et != ElementType::WHAMMY_BAR
             && et != ElementType::PARTIAL_LYRICSLINE
+            && et != ElementType::LYRICS_SLUR
             && et != ElementType::BREATH
             && et != ElementType::DYNAMIC
             && et != ElementType::EXPRESSION
@@ -4392,6 +4424,7 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
             ElementType::PEDAL,
             ElementType::LYRICS,
             ElementType::PARTIAL_LYRICSLINE,
+            ElementType::LYRICS_SLUR,
             ElementType::CLEF,
             ElementType::AMBITUS
         };
@@ -4426,6 +4459,7 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
                 case ElementType::EXPRESSION:
                 case ElementType::LYRICS:                       // not normally segment-attached
                 case ElementType::PARTIAL_LYRICSLINE:
+                case ElementType::LYRICS_SLUR:
                 case ElementType::PLAY_COUNT_TEXT:
                 case ElementType::WHAMMY_BAR:
                     continue;
@@ -4613,7 +4647,8 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
                    || element->isLetRing()
                    || element->isPalmMute()
                    || element->isWhammyBar()
-                   || element->isPartialLyricsLine()) {
+                   || element->isPartialLyricsLine()
+                   || element->isLyricsSlur()) {
             Spanner* sp   = toSpanner(element);
             Spanner* nsp  = toSpanner(ne);
             track_idx_t tr2 = sp->effectiveTrack2();
@@ -4626,7 +4661,11 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
             //   a grace note, otherwise the element can be set to zero
             //   and will later be calculated from tick/track values
             //
-            if (element->isSlur() && sp != nsp) {
+            if ((element->isSlur() || element->isLyricsSlur()) && sp != nsp) {
+                if (element->isLyricsSlur()) {
+                    nsp->setStartElement(nullptr);
+                    nsp->setEndElement(nullptr);
+                }
                 if (sp->startElement()) {
                     std::list<EngravingObject*> sel = sp->startElement()->linkList();
                     for (EngravingObject* ee : sel) {
@@ -4646,6 +4685,11 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
                             break;
                         }
                     }
+                }
+                if (element->isLyricsSlur() && (!nsp->startElement() || !nsp->endElement())) {
+                    nsp->unlink();
+                    delete nsp;
+                    continue;
                 }
             }
 

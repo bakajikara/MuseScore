@@ -369,6 +369,19 @@ void Lyrics::removeFromScore()
         }
     }
 
+    if (score()) {
+        std::vector<Spanner*> attachedSlurs;
+        for (const auto& entry : score()->spanner()) {
+            Spanner* sp = entry.second;
+            if (sp->isLyricsSlur() && (sp->startElement() == this || sp->endElement() == this)) {
+                attachedSlurs.push_back(sp);
+            }
+        }
+        for (Spanner* sp : attachedSlurs) {
+            score()->undoRemoveElement(sp);
+        }
+    }
+
     if (m_separator) {
         m_separator->removeUnmanaged();
         delete m_separator;
