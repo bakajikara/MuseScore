@@ -980,9 +980,14 @@ bool Score::getPosition(Position* pos, const PointF& p, voice_idx_t voice) const
 
         double x1 = segment->x();
         if (!ns) {
-            if (measure == score()->lastMeasure() && x > measure->ldata()->bbox().width()) {
+            if (measure == score()->lastMeasureMM() && x > measure->ldata()->bbox().width()) {
                 x = measure->ldata()->bbox().width() + score()->style().spatium();
                 pos->beyondScore = true;
+                if (measure->isMMRest() && score()->lastMeasure()) {
+                    if (Segment* lastSeg = score()->lastMeasure()->last(SegmentType::ChordRest)) {
+                        segment = lastSeg;
+                    }
+                }
             } else {
                 x = x1;
             }

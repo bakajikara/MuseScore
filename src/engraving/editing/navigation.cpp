@@ -1583,13 +1583,13 @@ EngravingItem* Navigation::move(Score* score, const String& cmd)
         }
     } else if (cmd == u"next-system" && (cr || ois)) {
         if (score->noteEntryMode() && oim) {
-            const System* curSystem = oim->system();
+            const System* curSystem = oim->coveringMMRestOrThis()->system();
             if (curSystem && curSystem->endTick() == score->endTick()) {
                 score->inputState().moveBeyondScore();
             } else if (curSystem) {
                 Measure* lastMeas = curSystem->lastMeasure();
                 if (Measure* nextMeas = lastMeas ? lastMeas->nextMeasure() : nullptr) {
-                    const System* nextSystem = nextMeas->system();
+                    const System* nextSystem = nextMeas->coveringMMRestOrThis()->system();
                     if (Measure* destMeasure = nextSystem ? nextSystem->firstMeasure() : nullptr) {
                         score->inputState().moveInputPos(destMeasure->first(SegmentType::ChordRest));
                     }
@@ -1602,7 +1602,8 @@ EngravingItem* Navigation::move(Score* score, const String& cmd)
     } else if (cmd == u"prev-system" && (cr || ois)) {
         if (score->noteEntryMode() && ois) {
             if (score->inputState().beyondScore()) {
-                const System* lastSystem = score->lastMeasure() ? score->lastMeasure()->system() : nullptr;
+                const Measure* lastMM = score->lastMeasureMM();
+                const System* lastSystem = lastMM ? lastMM->system() : nullptr;
                 Measure* destMeasure = lastSystem ? lastSystem->firstMeasure() : score->lastMeasure();
                 if (destMeasure) {
                     score->inputState().moveInputPos(destMeasure->first(SegmentType::ChordRest));
@@ -1610,12 +1611,17 @@ EngravingItem* Navigation::move(Score* score, const String& cmd)
                     score->inputState().setBeyondScore(false);
                 }
             } else {
-                const System* curSystem = oim->system();
+                const System* curSystem = oim->coveringMMRestOrThis()->system();
                 Measure* destMeasure = curSystem ? curSystem->firstMeasure() : nullptr;
-                if (destMeasure && ois == destMeasure->first(SegmentType::ChordRest) && destMeasure != score->firstMeasure()) {
-                    Measure* prevMeas = destMeasure->prevMeasure();
-                    const System* prevSystem = prevMeas ? prevMeas->system() : nullptr;
-                    destMeasure = prevSystem ? prevSystem->firstMeasure() : nullptr;
+                if (destMeasure) {
+                    const bool atSystemStart = (ois == destMeasure->first(SegmentType::ChordRest))
+                                               || (destMeasure->isMMRest()
+                                                   && ois == destMeasure->mmRestFirst()->first(SegmentType::ChordRest));
+                    if (atSystemStart && destMeasure != score->firstMeasure() && destMeasure != score->firstMeasureMM()) {
+                        Measure* prevMeas = destMeasure->prevMeasureMM();
+                        const System* prevSystem = prevMeas ? prevMeas->coveringMMRestOrThis()->system() : nullptr;
+                        destMeasure = prevSystem ? prevSystem->firstMeasure() : nullptr;
+                    }
                 }
                 if (destMeasure) {
                     score->inputState().moveInputPos(destMeasure->first(SegmentType::ChordRest));
