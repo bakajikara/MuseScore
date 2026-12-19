@@ -438,6 +438,7 @@ NoteVal NotationNoteInput::noteValForLine(int line) const
     pos.segment = is.segment();
     pos.staffIdx = is.staffIdx();
     pos.line = line;
+    pos.beyondScore = is.beyondScore();
 
     bool error = false;
     const NoteVal nval = NoteInput::noteValForPosition(score(), pos, is.accidentalType(), error);
