@@ -164,24 +164,12 @@ double AlignmentLayout::yOpticalCenter(const EngravingItem* item)
     {
         // Please keep `Dynamic::gripsPositions` in sync with this calculation
         curY += item->staffOffsetY();
-        AlignV vertAlign = toTextBase(item)->align().vertical;
-        double bboxHeight = item->ldata()->bbox().height();
-        switch (vertAlign) {
-        case AlignV::TOP:
-            curY += 0.5 * bboxHeight;
-            break;
-        case AlignV::VCENTER:
-            break;
-        case AlignV::BOTTOM:
-            curY -= 0.5 * bboxHeight;
-            break;
-        case AlignV::BASELINE:
+        if (toTextBase(item)->align().vertical == AlignV::BASELINE) {
             if (item->isDynamic()) {
                 curY -= toDynamic(item)->halfXHeight();
             } else {
                 curY -= 0.5 * toExpression(item)->fontMetrics().xHeight();
             }
-            break;
         }
         break;
     }

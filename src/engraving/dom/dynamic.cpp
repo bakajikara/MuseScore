@@ -698,19 +698,7 @@ std::vector<PointF> Dynamic::gripsPositions(const EditData&) const
     const double horizontalPadding = absoluteFromSpatium(score()->style().styleS(Sid::hairpinMinDistance));
 
     // Based on rendering::score::AlignmentLayout::yOpticalCenter
-    const double yOpticalCenter = [&] {
-        switch (align().vertical) {
-        case AlignV::TOP:
-            return 0.5 * bbox.height();
-        case AlignV::VCENTER:
-            return 0.0;
-        case AlignV::BOTTOM:
-            return -0.5 * bbox.height();
-        case AlignV::BASELINE:
-            return -halfXHeight();
-        }
-        return 0.0;
-    }();
+    const double yOpticalCenter = align().vertical == AlignV::BASELINE ? -halfXHeight() : 0.0;
 
     PointF leftOffset(bbox.left() - horizontalPadding + m_leftDragOffset, yOpticalCenter);
     PointF rightOffset(bbox.right() + horizontalPadding + m_rightDragOffset, yOpticalCenter);

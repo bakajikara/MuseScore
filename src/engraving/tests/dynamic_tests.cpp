@@ -169,3 +169,62 @@ TEST_F(Engraving_DynamicTests, increaseDecreaseSelectedDynamicsValues)
 
     delete score;
 }
+
+TEST_F(Engraving_DynamicTests, verticalAlignmentWithHairpinLine)
+{
+    MasterScore* score = ScoreRW::readScore(DYNAMIC_DATA_DIR + u"increaseDecreaseDynamics.mscx");
+    ASSERT_TRUE(score);
+
+    const Measure* m2 = score->firstMeasure()->nextMeasure();
+    ASSERT_TRUE(m2);
+    const Segment* seg = m2->first(SegmentType::ChordRest);
+    ASSERT_TRUE(seg);
+    Dynamic* dynamic = toDynamic(seg->findAnnotation(ElementType::DYNAMIC, 0, 0));
+    ASSERT_TRUE(dynamic);
+
+    dynamic->findAdjacentHairpins();
+    Hairpin* leftHp = dynamic->leftHairpin();
+    ASSERT_TRUE(leftHp);
+    leftHp->setHairpinType(HairpinType::CRESC_LINE);
+    dynamic->setXmlText(u"<sym>dynamicForte</sym> molto");
+
+    struct LayoutMetrics {
+        double lineAlignY = 0.0;
+        double dynPosY = 0.0;
+        RectF bbox;
+    };
+
+    auto layoutAndMeasure = [&](AlignV vertAlign) -> LayoutMetrics {
+        dynamic->setAlign(Align(AlignH::HCENTER, vertAlign));
+        score->doLayout();
+
+        HairpinSegment* hpSeg = toHairpinSegment(leftHp->frontSegment());
+        EXPECT_TRUE(hpSeg);
+        EXPECT_EQ(hpSeg->ldata()->itemSnappedAfter(), dynamic);
+
+        const double lineAlignY = hpSeg->ldata()->pos().y() - hpSeg->textHalfXHeight();
+        const double dynPosY = dynamic->ldata()->pos().y() + dynamic->staffOffsetY();
+        return { lineAlignY, dynPosY, dynamic->ldata()->bbox() };
+    };
+
+    const LayoutMetrics top = layoutAndMeasure(AlignV::TOP);
+    EXPECT_NEAR(top.dynPosY + top.bbox.top(), top.lineAlignY, 1e-4);
+
+    const LayoutMetrics center = layoutAndMeasure(AlignV::VCENTER);
+    EXPECT_NEAR(center.dynPosY + center.bbox.center().y(), center.lineAlignY, 1e-4);
+
+    const LayoutMetrics bottom = layoutAndMeasure(AlignV::BOTTOM);
+    EXPECT_NEAR(bottom.dynPosY + bottom.bbox.bottom(), bottom.lineAlignY, 1e-4);
+
+    const LayoutMetrics baseline = layoutAndMeasure(AlignV::BASELINE);
+    EXPECT_NEAR(baseline.dynPosY - dynamic->halfXHeight(), baseline.lineAlignY, 1e-4);
+
+    // Visual center of the dynamic shifts from above the line to below it
+    const double bottomRelCenterY = (bottom.dynPosY + bottom.bbox.center().y()) - bottom.lineAlignY;
+    const double centerRelCenterY = (center.dynPosY + center.bbox.center().y()) - center.lineAlignY;
+    const double topRelCenterY = (top.dynPosY + top.bbox.center().y()) - top.lineAlignY;
+    EXPECT_LT(bottomRelCenterY, centerRelCenterY);
+    EXPECT_LT(centerRelCenterY, topRelCenterY);
+
+    delete score;
+}
