@@ -39,7 +39,7 @@ enum class CrossMeasure : signed char {
 
 class Articulation;
 class BeamBase;
-class BeamSegment;
+class BeamLineSegment;
 class JianpuDurationLine;
 class Lyrics;
 class Measure;
@@ -79,8 +79,8 @@ public:
     BeamMode beamMode() const { return m_beamMode; }
 
     void setBeam(Beam* b);
-    void setBeamlet(BeamSegment* b);
-    BeamSegment* beamlet() const { return m_beamlet; }
+    void setBeamlet(BeamLineSegment* b);
+    BeamLineSegment* beamlet() const { return m_beamlet; }
 
     virtual Beam* beam() const final;
     int beams() const { return m_durationType.hooks(); }
@@ -217,7 +217,7 @@ protected:
     TabDurationSymbol* m_tabDur = nullptr;  // stores a duration symbol in tablature staves
 
     Beam* m_beam = nullptr;
-    BeamSegment* m_beamlet = nullptr;
+    BeamLineSegment* m_beamlet = nullptr;
     BeamMode m_beamMode = BeamMode::INVALID;
     bool m_isSmall = false;
     bool m_melismaEnd = false;

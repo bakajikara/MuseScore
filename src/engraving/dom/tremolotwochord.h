@@ -112,7 +112,7 @@ public:
     bool isEditable() const override { return true; }
     void dragGrip(EditData&) override;
 
-    void clearBeamSegments() override;
+    void clearBeamLineSegments() override;
 
     int maxCRMove() const override;
     int minCRMove() const override;

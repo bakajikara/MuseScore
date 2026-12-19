@@ -933,7 +933,7 @@ void TDraw::draw(const BarLine* item, Painter* painter, const PaintOptions& opt)
 void TDraw::draw(const Beam* item, Painter* painter, const PaintOptions& opt)
 {
     TRACE_DRAW_ITEM;
-    if (item->beamSegments().empty()) {
+    if (item->beamLineSegments().empty()) {
         return;
     }
     painter->setBrush(Brush(item->curColor(opt)));
@@ -942,14 +942,14 @@ void TDraw::draw(const Beam* item, Painter* painter, const PaintOptions& opt)
     // make beam thickness independent of slant
     // (expression can be simplified?)
 
-    const LineF bs = item->beamSegments().front()->line;
+    const LineF bs = item->beamLineSegments().front()->line;
     double d  = (std::abs(bs.y2() - bs.y1())) / (bs.x2() - bs.x1());
-    if (item->beamSegments().size() > 1 && d > M_PI / 6.0) {
+    if (item->beamLineSegments().size() > 1 && d > M_PI / 6.0) {
         d = M_PI / 6.0;
     }
     double ww = (item->beamWidth() / 2.0) / sin(M_PI_2 - atan(d));
 
-    for (const BeamSegment* bs1 : item->beamSegments()) {
+    for (const BeamLineSegment* bs1 : item->beamLineSegments()) {
         painter->drawPolygon(
             PolygonF({
             PointF(bs1->line.x1(), bs1->line.y1() - ww),
@@ -3532,20 +3532,20 @@ void TDraw::draw(const TremoloTwoChord* item, Painter* painter, const PaintOptio
 
     const TremoloTwoChord::LayoutData* ldata = item->ldata();
 
-    if (!item->beamSegments().empty()) {
+    if (!item->beamLineSegments().empty()) {
         // two-note trems act like beams
 
         // make beam thickness independent of slant
         // (expression can be simplified?)
-        const LineF bs = item->beamSegments().front()->line;
+        const LineF bs = item->beamLineSegments().front()->line;
         double d = (std::abs(bs.y2() - bs.y1())) / (bs.x2() - bs.x1());
-        if (item->beamSegments().size() > 1 && d > M_PI / 6.0) {
+        if (item->beamLineSegments().size() > 1 && d > M_PI / 6.0) {
             d = M_PI / 6.0;
         }
         double ww = (ldata->beamWidth / 2.0) / sin(M_PI_2 - atan(d));
         painter->setBrush(Brush(item->curColor(opt)));
         painter->setNoPen();
-        for (const BeamSegment* bs1 : item->beamSegments()) {
+        for (const BeamLineSegment* bs1 : item->beamLineSegments()) {
             painter->drawPolygon(
                 PolygonF({
                 PointF(bs1->line.x1(), bs1->line.y1() - ww),

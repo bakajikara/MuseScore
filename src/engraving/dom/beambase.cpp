@@ -31,9 +31,9 @@ BeamBase::BeamBase(const ElementType& type, EngravingObject* parent, ElementFlag
 BeamBase::BeamBase(const BeamBase& b)
     : EngravingItem(b)
 {
-    m_beamSegments.reserve(b.m_beamSegments.size());
-    for (const BeamSegment* bs : b.m_beamSegments) {
-        m_beamSegments.push_back(new BeamSegment(*bs));
+    m_beamLineSegments.reserve(b.m_beamLineSegments.size());
+    for (const BeamLineSegment* bs : b.m_beamLineSegments) {
+        m_beamLineSegments.push_back(new BeamLineSegment(*bs));
     }
     _crossStaffMove = b._crossStaffMove;
     m_direction       = b.m_direction;
@@ -135,8 +135,8 @@ void BeamBase::setUserModified(bool val)
     m_userModified[idx] = val;
 }
 
-void BeamBase::clearBeamSegments()
+void BeamBase::clearBeamLineSegments()
 {
-    muse::DeleteAll(m_beamSegments);
-    m_beamSegments.clear();
+    muse::DeleteAll(m_beamLineSegments);
+    m_beamLineSegments.clear();
 }

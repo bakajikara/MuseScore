@@ -47,7 +47,7 @@ class BSymbol;
 class BagpipeEmbellishment;
 class BarLine;
 class Beam;
-class BeamSegment;
+class BeamLineSegment;
 class Bend;
 class Box;
 class BoxLine;

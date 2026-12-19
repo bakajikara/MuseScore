@@ -481,7 +481,7 @@ void ChordRest::setBeam(Beam* b)
     m_beam = b;
 }
 
-void ChordRest::setBeamlet(BeamSegment* b)
+void ChordRest::setBeamlet(BeamLineSegment* b)
 {
     m_beamlet = b;
 }

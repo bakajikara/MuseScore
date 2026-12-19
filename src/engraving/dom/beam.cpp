@@ -120,7 +120,7 @@ Beam::~Beam()
         cr->setBeam(nullptr);
     }
 
-    clearBeamSegments();
+    clearBeamLineSegments();
 
     muse::DeleteAll(m_fragments);
     m_fragments.clear();
@@ -205,21 +205,21 @@ const Chord* Beam::findChordWithCustomStemDirection() const
     return nullptr;
 }
 
-const BeamSegment* Beam::topLevelSegmentForElement(const ChordRest* element) const
+const BeamLineSegment* Beam::topLevelLineSegmentForElement(const ChordRest* element) const
 {
-    const std::vector<BeamSegment*>& segments = beamSegments();
+    const std::vector<BeamLineSegment*>& segments = beamLineSegments();
     size_t segmentsSize = segments.size();
 
     IF_ASSERT_FAILED(segmentsSize > 0) {
         return nullptr;
     }
 
-    const BeamSegment* curSegment = segments[0];
+    const BeamLineSegment* curSegment = segments[0];
     if (segmentsSize == 1) {
         return curSegment;
     }
 
-    for (const BeamSegment* segment : segments) {
+    for (const BeamLineSegment* segment : segments) {
         if (segment->level <= curSegment->level) {
             continue;
         }
@@ -239,7 +239,7 @@ const BeamSegment* Beam::topLevelSegmentForElement(const ChordRest* element) con
 void Beam::move(const PointF& offset)
 {
     EngravingItem::move(offset);
-    for (BeamSegment* bs : m_beamSegments) {
+    for (BeamLineSegment* bs : m_beamLineSegments) {
         bs->line.translate(offset);
     }
 }
@@ -684,12 +684,12 @@ PropertyValue Beam::propertyDefault(Pid id) const
 
 void Beam::addSkyline(Skyline& sk)
 {
-    if (m_beamSegments.empty() || !addToSkyline()) {
+    if (m_beamLineSegments.empty() || !addToSkyline()) {
         return;
     }
 
     // Only add the outer segment, no need to add the inner one
-    sk.add(m_beamSegments.front()->shape());
+    sk.add(m_beamLineSegments.front()->shape());
 }
 
 //---------------------------------------------------------
@@ -819,26 +819,26 @@ bool Beam::hasAllRests()
     return true;
 }
 
-void Beam::clearBeamSegments()
+void Beam::clearBeamLineSegments()
 {
     for (ChordRest* chordRest : m_elements) {
         chordRest->setBeamlet(nullptr);
     }
 
-    BeamBase::clearBeamSegments();
+    BeamBase::clearBeamLineSegments();
 }
 
 //-------------------------------------------------------
 // BEAM SEGMENT CLASS
 //-------------------------------------------------------
 
-BeamSegment::BeamSegment(EngravingItem* b)
+BeamLineSegment::BeamLineSegment(EngravingItem* b)
     : parentElement(b)
 {
     DO_ASSERT(parentElement->isType(ElementType::BEAM) || parentElement->isType(ElementType::TREMOLO_TWOCHORD));
 }
 
-Shape BeamSegment::shape() const
+Shape BeamLineSegment::shape() const
 {
     Shape shape;
     PointF startPoint = line.p1();

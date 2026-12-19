@@ -2439,9 +2439,9 @@ double SystemLayout::minVertSpaceForCrossStaffBeams(System* system, staff_idx_t 
                     beam->mutldata()->limitingChordAbove = limitingChordAbove;
                     beam->mutldata()->limitingChordBelow = limitingChordBelow;
 
-                    const BeamSegment* topBeamSegmentForChordAbove = beam->topLevelSegmentForElement(limitingChordAbove);
-                    const BeamSegment* topBeamSegmentForChordBelow = beam->topLevelSegmentForElement(limitingChordBelow);
-                    if (topBeamSegmentForChordAbove->above == topBeamSegmentForChordBelow->above) {
+                    const BeamLineSegment* topBeamLineSegmentForChordAbove = beam->topLevelLineSegmentForElement(limitingChordAbove);
+                    const BeamLineSegment* topBeamLineSegmentForChordBelow = beam->topLevelLineSegmentForElement(limitingChordBelow);
+                    if (topBeamLineSegmentForChordAbove->above == topBeamLineSegmentForChordBelow->above) {
                         // In this case the two opposing stems overlap the beam height, so we must subtract it
                         int strokeCount = std::min(BeamTremoloLayout::strokeCount(beam->ldata(), limitingChordAbove),
                                                    BeamTremoloLayout::strokeCount(beam->ldata(), limitingChordBelow));
