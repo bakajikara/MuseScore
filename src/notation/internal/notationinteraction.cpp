@@ -5531,6 +5531,9 @@ void NotationInteraction::putRestToSelection()
     if (is.usingNoteEntryMethod(NoteEntryMethod::BY_DURATION) || is.usingNoteEntryMethod(NoteEntryMethod::RHYTHM)) {
         m_noteInput->toggleRest();
     } else if (is.usingNoteEntryMethod(NoteEntryMethod::REPITCH)) {
+        if (is.beyondScore()) {
+            return;
+        }
         ChordRest* cr = is.cr();
         if (cr) {
             TDuration duration = cr->durationType();

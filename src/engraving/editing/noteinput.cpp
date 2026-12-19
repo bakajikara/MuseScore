@@ -452,6 +452,9 @@ Note* NoteInput::addPitch(Transaction& tx, Score* score, NoteVal& nval, bool add
     }
 
     if (is.beyondScore()) {
+        if (is.usingNoteEntryMethod(NoteEntryMethod::REPITCH)) {
+            return nullptr;
+        }
         score->appendMeasures(1);
         is.moveToNextInputPos();
     }
@@ -1503,9 +1506,12 @@ Ret NoteInput::putNote(Transaction& tx, Score* score, const Position& p, bool re
 Ret NoteInput::repitchNote(Transaction& tx, Score* score, const Position& p, bool replace)
 {
     InputState& is = score->inputState();
+    if (is.beyondScore()) {
+        return muse::make_ok();
+    }
 
     Segment* s      = p.segment;
-    Fraction tick   = s->tick();
+    Fraction tick   = p.beyondScore ? score->endTick() : s->tick();
     Staff* st       = score->staff(p.staffIdx);
     ClefType clef   = st->clef(tick);
 
@@ -1515,8 +1521,16 @@ Ret NoteInput::repitchNote(Transaction& tx, Score* score, const Position& p, boo
     if (is.drumset() && is.drumNote() != -1) {
         nval.pitch = is.drumNote();
     } else {
-        AccidentalVal acci
-            = (at == AccidentalType::NONE ? s->measure()->findAccidental(s, p.staffIdx, p.line, error) : Accidental::subtype2value(at));
+        AccidentalVal acci;
+        if (at != AccidentalType::NONE) {
+            acci = Accidental::subtype2value(at);
+        } else if (p.beyondScore) {
+            AccidentalState accState;
+            accState.init(st->keySigEvent(tick));
+            acci = accState.accidentalVal(relStep(p.line, clef), error);
+        } else {
+            acci = s->measure()->findAccidental(s, p.staffIdx, p.line, error);
+        }
         if (error) {
             return make_ret(Ret::Code::UnknownError);
         }
@@ -1528,7 +1542,7 @@ Ret NoteInput::repitchNote(Transaction& tx, Score* score, const Position& p, boo
         if (score->style().styleB(Sid::concertPitch)) {
             nval.tpc1 = step2tpc(step % 7, acci);
         } else {
-            nval.pitch += st->part()->instrument(s->tick())->transpose().chromatic;
+            nval.pitch += st->part()->instrument(tick)->transpose().chromatic;
             nval.tpc2 = step2tpc(step % 7, acci);
         }
     }
