@@ -1475,16 +1475,10 @@ EngravingItem* Navigation::move(Score* score, const String& cmd)
             if (score->inputState().beyondScore()) {
                 score->inputState().setBeyondScore(false);
             } else if (score->inputState().segment()) {
-                Measure* m = score->inputState().segment()->measure();
                 Segment* s = score->inputState().segment()->prev1(SegmentType::ChordRest);
                 track_idx_t track = score->inputState().track();
                 for (; s; s = s->prev1(SegmentType::ChordRest)) {
-                    if (s->element(track) || (s->measure() != m && s->rtick().isZero())) {
-                        if (s->element(track)) {
-                            if (s->element(track)->isRest() && toRest(s->element(track))->isGap()) {
-                                continue;
-                            }
-                        }
+                    if (s->element(track) || s->rtick().isZero()) {
                         break;
                     }
                 }
@@ -1642,29 +1636,27 @@ EngravingItem* Navigation::move(Score* score, const String& cmd)
     }
 
     if (el) {
+        const bool movingToGrace = el->isChord() && toChord(el)->isGrace() && el != cr;
         if (el->isChord()) {
             el = toChord(el)->upNote();             // originally downNote
         }
-        score->setPlayNote(true);
         if (score->noteEntryMode()) {
-            if (score->inputState().beyondScore()) {
-                // don't select el when cursor is beyond score
+            if (score->inputState().beyondScore() || (!score->inputState().cr() && !movingToGrace)) {
+                // don't select el when cursor is beyond score or in an empty voice gap
                 score->deselectAll();
-            } else if (score->inputState().cr() || !el->selected()) {
-                // if cursor moved into a gap, selection cannot follow
-                // only select & play el if it was not already selected (does not normally happen)
-                score->select(el, SelectType::SINGLE, 0);
             } else {
-                score->setPlayNote(false);
+                score->setPlayNote(true);
+                score->select(el, SelectType::SINGLE, 0);
             }
             for (MuseScoreView* view : score->getViewer()) {
                 view->moveCursor();
             }
         } else {
+            score->setPlayNote(true);
             score->select(el, SelectType::SINGLE, 0);
         }
     } else if (score->noteEntryMode() && score->inputState().segment()) {
-        if (score->inputState().beyondScore()) {
+        if (score->inputState().beyondScore() || !score->inputState().cr()) {
             score->deselectAll();
         }
         for (MuseScoreView* view : score->getViewer()) {
