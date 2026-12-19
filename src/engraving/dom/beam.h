@@ -162,7 +162,7 @@ public:
     std::vector<BeamFragment*>& beamFragments() { return m_fragments; }
     void addBeamFragment(BeamFragment* f) { m_fragments.push_back(f); }
 
-    void clearBeamSegments() override;
+    void clearBeamLineSegments() override;
 
     const StaffType* tab() const { return m_tab; }
     void setTab(const StaffType* t) { m_tab = t; }
@@ -174,12 +174,12 @@ public:
 
     const Chord* findChordWithCustomStemDirection() const;
 
-    const BeamSegment* topLevelSegmentForElement(const ChordRest* element) const;
+    const BeamLineSegment* topLevelLineSegmentForElement(const ChordRest* element) const;
 
 private:
 
     friend class Factory;
-    friend class BeamSegment;
+    friend class BeamLineSegment;
     Beam(Score* parent);
     Beam(const Beam&);
 

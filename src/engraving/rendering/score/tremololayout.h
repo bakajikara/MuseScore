@@ -40,7 +40,7 @@ public:
 
     static std::pair<double, double> extendedStemLenWithTwoNoteTremolo(TremoloTwoChord* tremolo, double stemLen1, double stemLen2);
 
-    static void createBeamSegments(TremoloTwoChord* item, const LayoutContext& ctx);
+    static void createBeamLineSegments(TremoloTwoChord* item, const LayoutContext& ctx);
 
     static void computeShape(const TremoloSingleChord* item, TremoloSingleChord::LayoutData* ldata, const LayoutContext& ctx);
 private:

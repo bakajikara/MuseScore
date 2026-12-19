@@ -80,7 +80,7 @@ TremoloTwoChord::~TremoloTwoChord()
         m_chord2->setTremoloTwoChord(nullptr);
     }
 
-    clearBeamSegments();
+    clearBeamLineSegments();
 }
 
 //---------------------------------------------------------
@@ -485,13 +485,13 @@ void TremoloTwoChord::scanElements(std::function<void(EngravingItem*)> func)
     EngravingItem::scanElements(func);
 }
 
-void TremoloTwoChord::clearBeamSegments()
+void TremoloTwoChord::clearBeamLineSegments()
 {
-    BeamSegment* chord1Segment = m_chord1 ? m_chord1->beamlet() : nullptr;
-    BeamSegment* chord2Segment = m_chord2 ? m_chord2->beamlet() : nullptr;
+    BeamLineSegment* chord1Segment = m_chord1 ? m_chord1->beamlet() : nullptr;
+    BeamLineSegment* chord2Segment = m_chord2 ? m_chord2->beamlet() : nullptr;
 
     if (chord1Segment || chord2Segment) {
-        for (BeamSegment* segment : m_beamSegments) {
+        for (BeamLineSegment* segment : m_beamLineSegments) {
             if (chord1Segment && chord1Segment == segment) {
                 m_chord1->setBeamlet(nullptr);
             } else if (chord2Segment && chord2Segment == segment) {
@@ -500,7 +500,7 @@ void TremoloTwoChord::clearBeamSegments()
         }
     }
 
-    BeamBase::clearBeamSegments();
+    BeamBase::clearBeamLineSegments();
 }
 
 int TremoloTwoChord::maxCRMove() const

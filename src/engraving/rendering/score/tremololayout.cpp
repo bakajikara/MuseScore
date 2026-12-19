@@ -308,7 +308,7 @@ void TremoloLayout::layoutTwoNotesTremolo(TremoloTwoChord* item, const LayoutCon
         ChordLayout::layoutStem(item->chord1(), ctx);
         ChordLayout::layoutStem(item->chord2(), ctx);
 
-        createBeamSegments(item, ctx);
+        createBeamLineSegments(item, ctx);
         return;
     }
     ldata->setPosY(0.);
@@ -341,7 +341,7 @@ void TremoloLayout::layoutTwoNotesTremolo(TremoloTwoChord* item, const LayoutCon
     int idx = item->directionIdx();
     item->beamFragment().py1[idx] = item->startAnchor().y() - item->pagePos().y();
     item->beamFragment().py2[idx] = item->endAnchor().y() - item->pagePos().y();
-    createBeamSegments(item, ctx);
+    createBeamLineSegments(item, ctx);
 }
 
 //---------------------------------------------------------
@@ -377,13 +377,13 @@ std::pair<double, double> TremoloLayout::extendedStemLenWithTwoNoteTremolo(Tremo
     return { stemLen1, stemLen2 };
 }
 
-void TremoloLayout::createBeamSegments(TremoloTwoChord* item, const LayoutContext& ctx)
+void TremoloLayout::createBeamLineSegments(TremoloTwoChord* item, const LayoutContext& ctx)
 {
     // TODO: This should be a style setting, to replace tremoloStrokeLengthMultiplier
     static constexpr double stemGapSp = 1.0;
     const bool defaultStyle = (!item->customStyleApplicable()) || (item->tremoloStyle() == TremoloStyle::DEFAULT);
 
-    item->clearBeamSegments();
+    item->clearBeamLineSegments();
 
     bool _isGrace = item->chord1()->isGrace();
     const PointF pagePos = item->pagePos();
@@ -404,7 +404,7 @@ void TremoloLayout::createBeamSegments(TremoloTwoChord* item, const LayoutContex
     } else {
         gapSp = 0.0;
     }
-    BeamSegment* mainStroke = new BeamSegment(item);
+    BeamLineSegment* mainStroke = new BeamLineSegment(item);
     PointF xOffset = PointF(gapSp * item->spatium(), 0);
     PointF yOffset = PointF(0, gapSp * item->spatium() * slope);
     if (item->tremoloStyle() == TremoloStyle::TRADITIONAL_ALTERNATE) {
@@ -422,7 +422,7 @@ void TremoloLayout::createBeamSegments(TremoloTwoChord* item, const LayoutContex
     }
     mainStroke->level = 0;
 
-    item->beamSegments().push_back(mainStroke);
+    item->beamLineSegments().push_back(mainStroke);
 
     LineF line = mainStroke->line;
     double halfWidth = 0.5 * ctx.conf().styleAbsolute(Sid::beamWidth);
@@ -434,10 +434,10 @@ void TremoloLayout::createBeamSegments(TremoloTwoChord* item, const LayoutContex
     PointF beamOffset = PointF(0., (item->up() ? 1 : -1) * item->spatium() * (ctx.conf().styleB(Sid::useWideBeams) ? 1. : 0.75));
     beamOffset.setY(beamOffset.y() * item->mag() * (_isGrace ? ctx.conf().styleD(Sid::graceNoteMag) : 1.));
     for (int i = 1; i < item->lines(); ++i) {
-        BeamSegment* stroke = new BeamSegment(item);
+        BeamLineSegment* stroke = new BeamLineSegment(item);
         stroke->level = i;
         stroke->line = LineF(startAnchor + (beamOffset * (double)i), endAnchor + (beamOffset * (double)i));
-        item->beamSegments().push_back(stroke);
+        item->beamLineSegments().push_back(stroke);
         bbox.unite(bbox.translated(0., beamOffset.y() * (double)i));
     }
     item->setbbox(bbox);

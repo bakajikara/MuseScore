@@ -50,9 +50,9 @@ enum class ChordBeamAnchorType : unsigned char {
     Start, End, Middle
 };
 
-class BeamSegment
+class BeamLineSegment
 {
-    OBJECT_ALLOCATOR(engraving, BeamSegment)
+    OBJECT_ALLOCATOR(engraving, BeamLineSegment)
 public:
     LineF line;
     int level = 0;
@@ -65,7 +65,7 @@ public:
     Shape shape() const;
     EngravingItem* parentElement = nullptr;
 
-    BeamSegment(EngravingItem* b);
+    BeamLineSegment(EngravingItem* b);
 };
 
 class BeamBase : public EngravingItem
@@ -100,9 +100,9 @@ public:
 
     inline int directionIdx() const { return (m_direction == DirectionV::AUTO || m_direction == DirectionV::DOWN) ? 0 : 1; }
 
-    const std::vector<BeamSegment*>& beamSegments() const { return m_beamSegments; }
-    std::vector<BeamSegment*>& beamSegments() { return m_beamSegments; }
-    virtual void clearBeamSegments();
+    const std::vector<BeamLineSegment*>& beamLineSegments() const { return m_beamLineSegments; }
+    std::vector<BeamLineSegment*>& beamLineSegments() { return m_beamLineSegments; }
+    virtual void clearBeamLineSegments();
 
     const PointF& startAnchor() const { return m_startAnchor; }
     PointF& startAnchor() { return m_startAnchor; }
@@ -189,7 +189,7 @@ public:
 protected:
     BeamBase(const ElementType& type, EngravingObject* parent, ElementFlags flags = ElementFlag::ON_STAFF);
     BeamBase(const BeamBase&);
-    std::vector<BeamSegment*> m_beamSegments;
+    std::vector<BeamLineSegment*> m_beamLineSegments;
     PointF m_startAnchor;
     PointF m_endAnchor;
 

@@ -975,18 +975,18 @@ bool BeamTremoloLayout::calculateAnchorsCross(const BeamBase* item, BeamBase::La
         // Cross-staff beams may have segments both above and below the midline.
         // Compute the y-difference between the top and bottom segment and aim for centering in between.
         const Beam* beam = toBeam(item);
-        const std::vector<BeamSegment*>& beamSegments = beam->beamSegments();
+        const std::vector<BeamLineSegment*>& beamLineSegments = beam->beamLineSegments();
         const Chord* limitingChordAbove = beam->ldata()->limitingChordAbove;
         const Chord* limitingChordBelow = beam->ldata()->limitingChordBelow;
-        if (!beamSegments.empty() && limitingChordAbove && limitingChordBelow) {
-            double yCenterSegment = 0.5 * (beamSegments.front()->line.y1() + beamSegments.front()->line.y2());
+        if (!beamLineSegments.empty() && limitingChordAbove && limitingChordBelow) {
+            double yCenterSegment = 0.5 * (beamLineSegments.front()->line.y1() + beamLineSegments.front()->line.y2());
 
-            const BeamSegment* topBeamSegmentForChordAbove = beam->topLevelSegmentForElement(limitingChordAbove);
-            double yTopSegAbove = 0.5 * (topBeamSegmentForChordAbove->line.y1() + topBeamSegmentForChordAbove->line.y2());
+            const BeamLineSegment* topBeamLineSegmentForChordAbove = beam->topLevelLineSegmentForElement(limitingChordAbove);
+            double yTopSegAbove = 0.5 * (topBeamLineSegmentForChordAbove->line.y1() + topBeamLineSegmentForChordAbove->line.y2());
             double distAbove = yTopSegAbove - yCenterSegment;
 
-            const BeamSegment* topBeamSegmentForChordBelow = beam->topLevelSegmentForElement(limitingChordBelow);
-            double yTopSegBelow = 0.5 * (topBeamSegmentForChordBelow->line.y1() + topBeamSegmentForChordBelow->line.y2());
+            const BeamLineSegment* topBeamLineSegmentForChordBelow = beam->topLevelLineSegmentForElement(limitingChordBelow);
+            double yTopSegBelow = 0.5 * (topBeamLineSegmentForChordBelow->line.y1() + topBeamLineSegmentForChordBelow->line.y2());
             double distBelow = yTopSegBelow - yCenterSegment;
 
             double averageDist = 0.5 * (distAbove + distBelow);
