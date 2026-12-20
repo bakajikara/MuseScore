@@ -228,3 +228,43 @@ TEST_F(Engraving_DynamicTests, verticalAlignmentWithHairpinLine)
 
     delete score;
 }
+
+TEST_F(Engraving_DynamicTests, opticalCenterWithoutCustomText)
+{
+    MasterScore* score = ScoreRW::readScore(DYNAMIC_DATA_DIR + u"increaseDecreaseDynamics.mscx");
+    ASSERT_TRUE(score);
+
+    const Segment* seg = score->firstMeasure()->first(SegmentType::ChordRest);
+    ASSERT_TRUE(seg);
+    Dynamic* dynamic = toDynamic(seg->findAnnotation(ElementType::DYNAMIC, 0, 0));
+    ASSERT_TRUE(dynamic);
+    ASSERT_EQ(dynamic->dynamicType(), DynamicType::P);
+    ASSERT_FALSE(dynamic->hasCustomText());
+
+    // Reference X with centerOnNotehead enabled uses SMuFL opticalCenter
+    dynamic->setCenterOnNotehead(true);
+    dynamic->setPosition(AlignH::HCENTER);
+    score->doLayout();
+    const double opticalCenterX = dynamic->ldata()->pos().x();
+    EXPECT_FALSE(muse::RealIsNull(opticalCenterX));
+
+    // Plain dynamic centered with centerOnNotehead disabled still uses SMuFL opticalCenter
+    dynamic->setCenterOnNotehead(false);
+    dynamic->setPosition(AlignH::HCENTER);
+    score->doLayout();
+    EXPECT_NEAR(dynamic->ldata()->pos().x(), opticalCenterX, 1e-4);
+
+    // Non-centered position does not apply opticalCenter offset
+    dynamic->setPosition(AlignH::RIGHT);
+    score->doLayout();
+    EXPECT_NEAR(dynamic->ldata()->pos().x(), 0.0, 1e-4);
+
+    // Custom text with centerOnNotehead disabled centers the text box without opticalCenter offset
+    dynamic->setPosition(AlignH::HCENTER);
+    dynamic->setXmlText(u"<sym>dynamicPiano</sym> dolce");
+    ASSERT_TRUE(dynamic->hasCustomText());
+    score->doLayout();
+    EXPECT_NEAR(dynamic->ldata()->pos().x(), 0.0, 1e-4);
+
+    delete score;
+}

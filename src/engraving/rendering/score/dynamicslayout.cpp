@@ -81,7 +81,9 @@ void DynamicsLayout::doLayoutDynamic(Dynamic* item, Dynamic::LayoutData* ldata, 
         return;
     }
 
-    if (!item->centerOnNotehead()) {
+    const bool useOpticalCenter = item->centerOnNotehead()
+                                  || (!item->hasCustomText() && item->position() == AlignH::HCENTER);
+    if (!useOpticalCenter) {
         return;
     }
 
