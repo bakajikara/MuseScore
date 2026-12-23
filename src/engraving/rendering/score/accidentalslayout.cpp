@@ -38,8 +38,9 @@ using namespace mu::engraving;
 using namespace mu::engraving::rendering::score;
 
 AccidentalsLayout::AccidentalsLayoutContext::AccidentalsLayoutContext(std::vector<Accidental*> acc,
-                                                                      std::vector<Chord*> ch)
-    : allAccidentals(std::move(acc)), chords(std::move(ch))
+                                                                      std::vector<Chord*> ch,
+                                                                      staff_idx_t staffIdx)
+    : allAccidentals(std::move(acc)), chords(std::move(ch)), staffIdx(staffIdx)
 {
     sortTopDown(allAccidentals);
     stackedAccidentals.reserve(allAccidentals.size());
@@ -72,13 +73,13 @@ void AccidentalsLayout::AccidentalsLayoutContext::initConstants()
     m_alignOffsetOctaves = style.styleB(Sid::alignOffsetOctaveAccidentals);
 }
 
-void AccidentalsLayout::layoutAccidentals(const std::vector<Chord*>& chords, LayoutContext& ctx)
+void AccidentalsLayout::layoutAccidentals(const std::vector<Chord*>& chords, LayoutContext& ctx, staff_idx_t staffIdx)
 {
     std::vector<Accidental*> allAccidentals;
     std::vector<Accidental*> redundantAccidentals;
     std::vector<Accidental*> invisibleAccidentals;
 
-    collectAccidentals(chords, allAccidentals, redundantAccidentals, invisibleAccidentals);
+    collectAccidentals(chords, allAccidentals, redundantAccidentals, invisibleAccidentals, staffIdx);
 
     for (Accidental* acc : invisibleAccidentals) {
         acc->computeMag();
@@ -103,15 +104,19 @@ void AccidentalsLayout::layoutAccidentals(const std::vector<Chord*>& chords, Lay
         TLayout::layoutAccidental(acc, acc->mutldata(), ctx.conf());
     }
 
-    AccidentalsLayoutContext accidentalsLayoutContext(std::move(allAccidentals), chords);
+    AccidentalsLayoutContext accidentalsLayoutContext(std::move(allAccidentals), chords, staffIdx);
     doAccidentalPlacement(accidentalsLayoutContext);
 }
 
 void AccidentalsLayout::collectAccidentals(const std::vector<Chord*> chords, std::vector<Accidental*>& allAccidentals,
-                                           std::vector<Accidental*>& redundantAccidentals, std::vector<Accidental*>& invisibleAccidentals)
+                                           std::vector<Accidental*>& redundantAccidentals, std::vector<Accidental*>& invisibleAccidentals,
+                                           staff_idx_t staffIdx)
 {
     for (const Chord* chord : chords) {
         for (const Note* note : chord->notes()) {
+            if (staffIdx != muse::nidx && note->vStaffIdx() != staffIdx) {
+                continue;
+            }
             Accidental* acc = note->accidental();
             if (!acc) {
                 continue;
@@ -263,9 +268,15 @@ void AccidentalsLayout::createChordsShape(AccidentalsLayoutContext& ctx)
     for (const Chord* chord : ctx.chords) {
         PointF chordPos = keepAccidentalsCloseToChord(chord) ? PointF() : chord->pos();
         for (const LedgerLine* ledger : chord->ledgerLines()) {
+            if (ctx.staffIdx != muse::nidx && ledger->vStaffIdx() != ctx.staffIdx) {
+                continue;
+            }
             ctx.chordsShape.add(ledger->shape().translate(ledger->pos() + chordPos));
         }
         for (const Note* note : chord->notes()) {
+            if (ctx.staffIdx != muse::nidx && note->vStaffIdx() != ctx.staffIdx) {
+                continue;
+            }
             SymId noteSym = note->ldata()->cachedNoteheadSym;
             if (noteSym == SymId::noSym) {
                 noteSym = note->noteHead();
@@ -273,7 +284,7 @@ void AccidentalsLayout::createChordsShape(AccidentalsLayoutContext& ctx)
             ctx.chordsShape.add(note->symShapeWithCutouts(noteSym).translate(note->pos() + chordPos));
         }
         const Stem* stem = chord->stem();
-        if (stem && stem->addToSkyline()) {
+        if (stem && stem->addToSkyline() && (ctx.staffIdx == muse::nidx || chord->vStaffIdx() == ctx.staffIdx)) {
             ctx.chordsShape.add(stem->shape().translate(stem->pos() + chordPos));
         }
     }

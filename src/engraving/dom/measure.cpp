@@ -379,12 +379,13 @@ AccessibleItemPtr Measure::createAccessible()
 AccidentalVal Measure::findAccidental(const Note* note) const
 {
     const Chord* chord = note->chord();
-    const Staff* vStaff = chord->score()->staff(chord->vStaffIdx());
+    const staff_idx_t targetStaffIdx = note->vStaffIdx();
+    const Staff* vStaff = chord->score()->staff(targetStaffIdx);
     AccidentalState tversatz;    // state of already set accidentals for this measure
     tversatz.init(vStaff->keySigEvent(tick()));
 
     const TrackRange trackRange = vStaff->part()->trackRange();
-    track_idx_t mainTrack = chord->vStaffIdx() * VOICES;
+    track_idx_t mainTrack = targetStaffIdx * VOICES;
 
     for (const Segment* segment = first(); segment; segment = segment->next()) {
         if (segment->isKeySigType()) {
@@ -401,10 +402,10 @@ AccidentalVal Measure::findAccidental(const Note* note) const
                 }
                 const Chord* crd = toChord(e);
                 for (const Chord* chord1 : crd->graceNotes()) {
-                    if (chord1->vStaffIdx() != chord->vStaffIdx()) {
-                        continue;
-                    }
                     for (const Note* note1 : chord1->notes()) {
+                        if (note1->vStaffIdx() != targetStaffIdx) {
+                            continue;
+                        }
                         if (note1->tieBack() && !note1->accidental()) {
                             continue;
                         }
@@ -420,10 +421,10 @@ AccidentalVal Measure::findAccidental(const Note* note) const
                         tversatz.setAccidentalVal(line, tpc2alter(tpc));
                     }
                 }
-                if (crd->vStaffIdx() != chord->vStaffIdx()) {
-                    continue;
-                }
                 for (const Note* note1 : crd->notes()) {
+                    if (note1->vStaffIdx() != targetStaffIdx) {
+                        continue;
+                    }
                     if (note1->tieBack() && !note1->accidental()) {
                         continue;
                     }
@@ -472,10 +473,10 @@ AccidentalVal Measure::findAccidental(const Segment* s, staff_idx_t staffIdx, in
             }
             const Chord* chord = toChord(e);
             for (const Chord* chord1 : chord->graceNotes()) {
-                if (chord1->vStaffIdx() != staffIdx) {
-                    continue;
-                }
                 for (const Note* note : chord1->notes()) {
+                    if (note->vStaffIdx() != staffIdx) {
+                        continue;
+                    }
                     if (note->tieBack() && !note->accidental()) {
                         continue;
                     }
@@ -484,10 +485,10 @@ AccidentalVal Measure::findAccidental(const Segment* s, staff_idx_t staffIdx, in
                     tversatz.setAccidentalVal(l, tpc2alter(tpc));
                 }
             }
-            if (chord->vStaffIdx() != staffIdx) {
-                continue;
-            }
             for (const Note* note : chord->notes()) {
+                if (note->vStaffIdx() != staffIdx) {
+                    continue;
+                }
                 if (note->tieBack() && !note->accidental()) {
                     continue;
                 }

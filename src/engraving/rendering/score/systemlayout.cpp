@@ -737,12 +737,13 @@ static bool computeShowSysStaff(const System* system, const Staff* staff, const 
                 for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
                     for (voice_idx_t voice = 0; voice < VOICES; ++voice) {
                         ChordRest* cr = s->cr(st * VOICES + voice);
-                        int staffMove = cr ? cr->staffMove() : 0;
-                        if (!cr || cr->isRest() || cr->staffMove() == 0) {
-                            // The case staffMove == 0 has already been checked by measure->isEmpty()
+                        if (!cr || cr->isRest()) {
                             continue;
                         }
-                        if (staffIdx == st + staffMove) {
+                        if (cr->staffMove() != 0 && staffIdx == st + cr->staffMove()) {
+                            return true;
+                        }
+                        if (cr->isChord() && toChord(cr)->hasNotesOnStaff(staffIdx)) {
                             return true;
                         }
                     }

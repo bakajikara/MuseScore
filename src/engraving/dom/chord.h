@@ -285,7 +285,14 @@ public:
     void setTrack(track_idx_t val) override;
 
     double dotPosX() const { return m_dotPosX; }
-    void setDotPosX(double x) { m_dotPosX = x; }
+    void setDotPosX(double x)
+    {
+        m_dotPosX = x;
+        m_staffDotPosX.clear();
+    }
+    double dotPosX(staff_idx_t staffIdx) const;
+    void setDotPosX(staff_idx_t staffIdx, double x);
+    void offsetStaffDotPosX(double dx);
 
     bool noStem() const { return m_noStem; }
     void setNoStem(bool val) { m_noStem = val; }
@@ -439,6 +446,7 @@ private:
     bool m_isUiItem = false;
 
     double m_dotPosX = 0.0;
+    std::vector<std::pair<staff_idx_t, double> > m_staffDotPosX;
 
     StartEndSlurs m_startEndSlurs;
 

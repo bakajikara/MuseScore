@@ -1168,29 +1168,38 @@ void Chord::cmdUpdateNotes(AccidentalState* as, staff_idx_t staffIdx)
     if (staffGroup == StaffGroup::STANDARD) {
         const std::vector<Chord*> gnb(graceNotesBefore());
         for (Chord* ch : gnb) {
-            if (ch->vStaffIdx() != staffIdx) {
-                continue;
-            }
             std::vector<Note*> notes(ch->notes());        // we need a copy!
+            bool updatedGrace = false;
             for (Note* note : notes) {
-                note->updateAccidental(as);
-            }
-            ch->sortNotes();
-        }
-        if (vStaffIdx() == staffIdx) {
-            std::vector<Note*> lnotes(notes());      // we need a copy!
-            for (Note* note : lnotes) {
-                if (note->tieBackNonPartial() && note->tpc() == note->tieBack()->startNote()->tpc()) {
-                    // same pitch
-                    if (note->accidental() && note->accidental()->role() == AccidentalRole::AUTO) {
-                        // not courtesy
-                        // TODO: remove accidental only if note is not
-                        // on new system
-                        score()->undoRemoveElement(note->accidental());
-                    }
+                if (note->vStaffIdx() != staffIdx) {
+                    continue;
                 }
                 note->updateAccidental(as);
+                updatedGrace = true;
             }
+            if (updatedGrace || ch->vStaffIdx() == staffIdx) {
+                ch->sortNotes();
+            }
+        }
+        bool updatedNotes = false;
+        std::vector<Note*> lnotes(notes());      // we need a copy!
+        for (Note* note : lnotes) {
+            if (note->vStaffIdx() != staffIdx) {
+                continue;
+            }
+            if (note->tieBackNonPartial() && note->tpc() == note->tieBack()->startNote()->tpc()) {
+                // same pitch
+                if (note->accidental() && note->accidental()->role() == AccidentalRole::AUTO) {
+                    // not courtesy
+                    // TODO: remove accidental only if note is not
+                    // on new system
+                    score()->undoRemoveElement(note->accidental());
+                }
+            }
+            note->updateAccidental(as);
+            updatedNotes = true;
+        }
+        if (staffIdx == firstShownVStaffIdx()) {
             for (Articulation* art : m_articulations) {
                 if (!art->isOrnament()) {
                     continue;
@@ -1207,18 +1216,24 @@ void Chord::cmdUpdateNotes(AccidentalState* as, staff_idx_t staffIdx)
                     }
                 }
             }
+        }
+        if (updatedNotes || vStaffIdx() == staffIdx) {
             sortNotes();
         }
         const std::vector<Chord*> gna(graceNotesAfter());
         for (Chord* ch : gna) {
-            if (ch->vStaffIdx() != staffIdx) {
-                continue;
-            }
             std::vector<Note*> notes(ch->notes());        // we need a copy!
+            bool updatedGrace = false;
             for (Note* note : notes) {
+                if (note->vStaffIdx() != staffIdx) {
+                    continue;
+                }
                 note->updateAccidental(as);
+                updatedGrace = true;
             }
-            ch->sortNotes();
+            if (updatedGrace || ch->vStaffIdx() == staffIdx) {
+                ch->sortNotes();
+            }
         }
     } else if (staffGroup == StaffGroup::PERCUSSION) {
         const Instrument* instrument = originPart()->instrument(this->tick());
@@ -1415,6 +1430,38 @@ double Chord::staffYDelta(staff_idx_t targetStaffIdx) const
         delta += m->staffLines(targetStaffIdx)->y() - m->staffLines(chordStaff)->y();
     }
     return delta;
+}
+
+double Chord::dotPosX(staff_idx_t staffIdx) const
+{
+    for (const auto& [idx, x] : m_staffDotPosX) {
+        if (idx == staffIdx) {
+            return x;
+        }
+    }
+    return m_dotPosX;
+}
+
+void Chord::setDotPosX(staff_idx_t staffIdx, double x)
+{
+    if (staffIdx == vStaffIdx()) {
+        m_dotPosX = x;
+    }
+    for (auto& [idx, posX] : m_staffDotPosX) {
+        if (idx == staffIdx) {
+            posX = x;
+            return;
+        }
+    }
+    m_staffDotPosX.emplace_back(staffIdx, x);
+}
+
+void Chord::offsetStaffDotPosX(double dx)
+{
+    m_dotPosX += dx;
+    for (auto& [idx, posX] : m_staffDotPosX) {
+        posX += dx;
+    }
 }
 
 //---------------------------------------------------------
