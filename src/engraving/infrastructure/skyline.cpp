@@ -28,6 +28,7 @@
 #include "../dom/arpeggio.h"
 #include "../dom/beam.h"
 #include "../dom/chord.h"
+#include "../dom/note.h"
 #include "../dom/stem.h"
 #include "../dom/tremolotwochord.h"
 
@@ -47,10 +48,21 @@ void Skyline::add(const ShapeElement& r)
     if (item && item->isStem()) {
         Chord* chord = toStem(item)->chord();
         if (chord) {
+            if (chord->hasCrossStaffNotes()) {
+                const staff_idx_t chordStaff = chord->vStaffIdx();
+                for (const Note* note : chord->notes()) {
+                    const staff_idx_t noteStaff = note->vStaffIdx();
+                    if (noteStaff < chordStaff) {
+                        crossNorth = true;
+                    } else if (noteStaff > chordStaff) {
+                        crossSouth = true;
+                    }
+                }
+            }
             Beam* beam = chord->beam();
             TremoloTwoChord* tremolo = chord->tremoloTwoChord();
             bool isCross = (beam && beam->cross())
-                           || (tremolo && tremolo->chord1()->staffMove() != tremolo->chord2()->staffMove());
+                           || (tremolo && tremolo->minCRMove() != tremolo->maxCRMove());
             if (isCross) {
                 std::vector<ChordRest*> elements;
                 if (beam) {
@@ -58,18 +70,24 @@ void Skyline::add(const ShapeElement& r)
                 } else if (tremolo) {
                     elements = { tremolo->chord1(), tremolo->chord2() };
                 }
-                int thisStaffMove = chord->staffMove();
-                if (thisStaffMove < 0) {
+                int thisMinMove = chord->minNoteStaffMove();
+                int thisMaxMove = chord->maxNoteStaffMove();
+                if (thisMinMove < 0) {
                     crossNorth = true;
-                } else if (thisStaffMove > 0) {
+                }
+                if (thisMaxMove > 0) {
                     crossSouth = true;
                 }
                 for (ChordRest* element : elements) {
-                    int staffMove = element->staffMove();
-                    if (staffMove < thisStaffMove) {
+                    if (!element) {
+                        continue;
+                    }
+                    int elemMinMove = element->isChord() ? toChord(element)->minNoteStaffMove() : element->staffMove();
+                    int elemMaxMove = element->isChord() ? toChord(element)->maxNoteStaffMove() : element->staffMove();
+                    if (elemMinMove < thisMinMove) {
                         crossNorth = true;
                     }
-                    if (staffMove > thisStaffMove) {
+                    if (elemMaxMove > thisMaxMove) {
                         crossSouth = true;
                     }
                 }

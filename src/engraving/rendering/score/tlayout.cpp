@@ -5571,14 +5571,22 @@ void TLayout::layoutStem(const Stem* item, Stem::LayoutData* ldata, const Layout
             // in other TAB types, no correction
         } else { // non-TAB
             // move stem start to note attach point
-            Note* note = up ? item->chord()->downNote() : item->chord()->upNote();
+            const Chord* chord = item->chord();
+            const bool hasCross = chord->hasCrossStaffNotes();
+            const bool useCrossDelta = hasCross && ldata->crossStaffLaidOut;
+            Note* note = nullptr;
+            if (hasCross && !useCrossDelta) {
+                note = up ? chord->upNote() : chord->downNote();
+            } else {
+                note = up ? chord->downNote() : chord->upNote();
+            }
             if ((up && !note->ldata()->mirror.value(LD_ACCESS::BAD)) || (!up && note->ldata()->mirror.value(LD_ACCESS::BAD))) {
                 y1 = note->stemUpSE().y();
             } else {
                 y1 = note->stemDownNW().y();
             }
 
-            ldata->setPosY(note->ldata()->pos().y());
+            ldata->setPosY(note->ldata()->pos().y() + (useCrossDelta ? chord->staffYDelta(note->vStaffIdx()) : 0.0));
         }
 
         const Hook* hook = item->chord()->hook();

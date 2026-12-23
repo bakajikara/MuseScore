@@ -660,7 +660,14 @@ bool BeamTremoloLayout::calculateAnchors(const BeamBase* item, BeamBase::LayoutD
             } else {
                 endChord = toChord(chordRest);
             }
-            ChordLayout::layoutStem(toChord(chordRest), ctx);
+            Chord* chord = toChord(chordRest);
+            bool applyCrossStaffDelta = false;
+            if (ldata->beamType == BeamType::BEAM) {
+                applyCrossStaffDelta = (ldata->beam && ldata->beam->cross()) || chord->hasCrossStaffNotes();
+            } else if (chord->stem()) {
+                applyCrossStaffDelta = chord->stem()->ldata()->crossStaffLaidOut;
+            }
+            ChordLayout::layoutStem(chord, ctx, applyCrossStaffDelta);
         }
         if (chordRest->isBelowCrossBeam(item)) {
             hasChordBelowBeam = true;

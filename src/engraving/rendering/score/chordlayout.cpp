@@ -53,6 +53,7 @@
 #include "dom/segment.h"
 #include "dom/slur.h"
 #include "dom/staff.h"
+#include "dom/stafflines.h"
 #include "dom/stem.h"
 #include "dom/stemslash.h"
 #include "dom/system.h"
@@ -1298,7 +1299,7 @@ void ChordLayout::layoutArticulations3(Chord* item, Slur* slur, LayoutContext& c
 }
 
 //! May be called again when the chord is added to or removed from a beam.
-void ChordLayout::layoutStem(Chord* item, const LayoutContext& ctx)
+void ChordLayout::layoutStem(Chord* item, const LayoutContext& ctx, bool applyCrossStaffDelta)
 {
     TRACEFUNC;
 
@@ -1311,18 +1312,28 @@ void ChordLayout::layoutStem(Chord* item, const LayoutContext& ctx)
         TLayout::layoutHook(item->hook(), item->hook()->mutldata());
     }
 
+    const bool useCrossDelta = applyCrossStaffDelta && item->hasCrossStaffNotes();
+
     // we should calculate default stem length for this chord even if it doesn't have a stem
     // because this length is used for tremolos or other things that attach to where the stem WOULD be
-    item->setDefaultStemLength(StemLayout::calcDefaultStemLength(item, ctx));
+    item->setDefaultStemLength(StemLayout::calcDefaultStemLength(item, ctx, useCrossDelta));
 
     if (!item->stem()) {
         return;
     }
 
-    item->stem()->mutldata()->setPosX(StemLayout::stemPosX(item));
+    Stem::LayoutData* stemLdata = item->stem()->mutldata();
+    stemLdata->setPosX(StemLayout::stemPosX(item));
+    stemLdata->crossStaffLaidOut = useCrossDelta;
+    if (useCrossDelta) {
+        const Note* endNote = item->up() ? item->upNote() : item->downNote();
+        stemLdata->crossStaffEndYDelta = endNote ? item->staffYDelta(endNote->vStaffIdx()) : 0.0;
+    } else {
+        stemLdata->crossStaffEndYDelta = 0.0;
+    }
 
     item->stem()->setBaseLength(Spatium::fromAbsolute(item->defaultStemLength(), item->spatium()));
-    TLayout::layoutStem(item->stem(), item->stem()->mutldata(), ctx.conf());
+    TLayout::layoutStem(item->stem(), stemLdata, ctx.conf());
 
     // And now we need to set the position of the flag.
     if (item->hook()) {
@@ -1337,6 +1348,55 @@ void ChordLayout::layoutStem(Chord* item, const LayoutContext& ctx)
         TLayout::layoutStemSlash(item->stemSlash(), item->stemSlash()->mutldata(), ctx.conf());
     } else if (item->stemSlash()) {
         item->remove(item->stemSlash());
+    }
+}
+
+void ChordLayout::layoutCrossStaffStem(Chord* item, const LayoutContext& ctx)
+{
+    if (!item || !item->hasCrossStaffNotes()) {
+        return;
+    }
+
+    layoutStem(item, ctx, /*applyCrossStaffDelta=*/ true);
+    updateCrossStaffChordAfterStemLayout(item, ctx);
+}
+
+void ChordLayout::updateCrossStaffChordAfterStemLayout(Chord* item, const LayoutContext& ctx)
+{
+    if (!item || !item->hasCrossStaffNotes()) {
+        return;
+    }
+
+    fillShape(item, item->mutldata(), ctx.conf());
+
+    Segment* segment = item->segment();
+    if (!segment) {
+        return;
+    }
+
+    const staff_idx_t chordStaff = item->vStaffIdx();
+    const staff_idx_t minStaff = item->minVStaffIdx();
+    const staff_idx_t maxStaff = item->maxVStaffIdx();
+    for (staff_idx_t staffIdx = minStaff; staffIdx <= maxStaff; ++staffIdx) {
+        segment->createShape(staffIdx);
+    }
+    if (chordStaff < minStaff || chordStaff > maxStaff) {
+        segment->createShape(chordStaff);
+    }
+
+    const Measure* measure = item->measure();
+    System* system = measure ? measure->system() : nullptr;
+    if (!system || !item->addToSkyline()) {
+        return;
+    }
+
+    const Note* endNote = item->up() ? item->upNote() : item->downNote();
+    const staff_idx_t endStaff = endNote ? endNote->vStaffIdx() : chordStaff;
+    if (endStaff != chordStaff && endStaff < system->staves().size()) {
+        const StaffLines* sl = endStaff < measure->mstaves().size() ? measure->staffLines(endStaff) : nullptr;
+        const PointF targetStaffOffset = sl ? sl->pos() : PointF();
+        const PointF basePos = item->pos() + segment->pos() + measure->pos() + targetStaffOffset;
+        system->staff(endStaff)->skyline().add(shapeForStaff(item, endStaff).translate(basePos));
     }
 }
 
@@ -3378,6 +3438,9 @@ void ChordLayout::layoutChords3(const std::vector<Chord*>& chords,
                     if (chord->hook()) {
                         chord->hook()->mutldata()->setPosY(chord->stem()->flagPosition().y());
                     }
+                    if (chord->stemSlash()) {
+                        TLayout::layoutStemSlash(chord->stemSlash(), chord->stemSlash()->mutldata(), ctx.conf());
+                    }
                 }
             }
 
@@ -3790,8 +3853,12 @@ void ChordLayout::layoutNote2(Note* item, LayoutContext& ctx)
         Hook* hook = chord->hook();
         if (chord->up() && hook && hook->visible() && item->vStaffIdx() == chord->upNote()->vStaffIdx()) {
             double hookRight = hook->width() + hook->x() + chord->pos().x();
-            double hookBottom = hook->height() + hook->y() + chord->pos().y()
-                                + (0.25 * item->spatium());
+            const Stem* stem = chord->stem();
+            const double hookYDelta = (stem && stem->ldata()->crossStaffLaidOut)
+                                      ? stem->ldata()->crossStaffEndYDelta
+                                      : 0.0;
+            double hookBottom = hook->height() + hook->y() - hookYDelta
+                                + chord->pos().y() + (0.25 * item->spatium());
             // the top dot in the chord, not the dot for this particular note:
             const Note* topNote = chord->notes().back();
             double dotY = topNote->y() + topNote->dots().front()->pos().y();
@@ -3984,6 +4051,39 @@ bool ChordLayout::leaveSpaceForTie(const Articulation* item)
     return leaveSpace;
 }
 
+static void addPiercingStemStripToShape(Shape& shape, const Chord* item, const Stem* stem,
+                                        const RectF& stemBbox, staff_idx_t staffIdx)
+{
+    const Note* startNote = item->notes().empty() ? nullptr : (item->up() ? item->downNote() : item->upNote());
+    const Note* endNote = item->notes().empty() ? nullptr : (item->up() ? item->upNote() : item->downNote());
+    if (!startNote || !endNote || startNote->vStaffIdx() == endNote->vStaffIdx()) {
+        return;
+    }
+
+    const Staff* st = item->score() ? item->score()->staff(staffIdx) : nullptr;
+    const double staffHeight = st ? (st->lines(item->tick()) - 1) * st->lineDistance(item->tick()) * item->spatium() : 0.0;
+
+    // Register the in-staff portion of the piercing stem for horizontal spacing
+    // without extending past staff lines into the inter-staff skyline gap.
+    if (startNote->vStaffIdx() == staffIdx) {
+        const double noteY = startNote->pos().y();
+        if (item->up() && noteY > 0.0) {
+            shape.add(RectF(stemBbox.left(), 0.0, stemBbox.width(), noteY), stem);
+        } else if (!item->up() && noteY < staffHeight) {
+            shape.add(RectF(stemBbox.left(), noteY, stemBbox.width(), staffHeight - noteY), stem);
+        }
+    } else if (endNote->vStaffIdx() == staffIdx) {
+        const double noteY = endNote->pos().y();
+        if (item->up() && noteY < staffHeight) {
+            shape.add(RectF(stemBbox.left(), noteY, stemBbox.width(), staffHeight - noteY), stem);
+        } else if (!item->up() && noteY > 0.0) {
+            shape.add(RectF(stemBbox.left(), 0.0, stemBbox.width(), noteY), stem);
+        }
+    } else if (staffIdx > item->minVStaffIdx() && staffIdx < item->maxVStaffIdx() && staffHeight > 0.0) {
+        shape.add(RectF(stemBbox.left(), 0.0, stemBbox.width(), staffHeight), stem);
+    }
+}
+
 void ChordLayout::fillShape(const Chord* item, ChordRest::LayoutData* ldata)
 {
     Shape shape(Shape::Type::Composite);
@@ -4020,12 +4120,28 @@ void ChordLayout::fillShape(const Chord* item, ChordRest::LayoutData* ldata)
 
     BeamSegment* beamlet = item->beamlet();
 
-    if (hook && hook->addToSkyline()) {
+    const bool hasCross = item->hasCrossStaffNotes();
+    const staff_idx_t chordStaffIdx = item->vStaffIdx();
+    const Note* endNote = item->notes().empty() ? nullptr : (item->up() ? item->upNote() : item->downNote());
+    const staff_idx_t endStaffIdx = endNote ? endNote->vStaffIdx() : chordStaffIdx;
+
+    const bool crossLaidOut = stem && stem->ldata()->crossStaffLaidOut;
+    if (hook && hook->addToSkyline() && (!hasCross || endStaffIdx == chordStaffIdx)) {
         shape.add(hook->shape().translate(hook->pos()));
     }
 
     if (stem && stem->addToSkyline()) {
-        shape.add(stem->shape().translate(stem->pos()));
+        if (!hasCross || crossLaidOut) {
+            shape.add(stem->shape().translate(stem->pos()));
+        } else {
+            if (endStaffIdx == chordStaffIdx) {
+                shape.add(stem->shape().translate(stem->pos()));
+            }
+            if (stem->ldata()->isSetShape()) {
+                const RectF stemBbox = stem->shape().bbox().translated(stem->pos());
+                addPiercingStemStripToShape(shape, item, stem, stemBbox, chordStaffIdx);
+            }
+        }
     }
 
     if (stemSlash && stemSlash->addToSkyline()) {
@@ -4044,9 +4160,6 @@ void ChordLayout::fillShape(const Chord* item, ChordRest::LayoutData* ldata)
         PointF spanArpPos = spanArpeggio->pos() - (item->pagePos() - spanArpeggio->chord()->pagePos());
         shape.add(spanArpeggio->shape().translate(spanArpPos));
     }
-
-    const bool hasCross = item->hasCrossStaffNotes();
-    const staff_idx_t chordStaffIdx = item->vStaffIdx();
 
     for (Note* note : item->notes()) {
         if (hasCross && note->vStaffIdx() != chordStaffIdx) {
@@ -4153,6 +4266,31 @@ Shape ChordLayout::shapeForStaff(const Chord* item, staff_idx_t staffIdx)
         if (l->vStaffIdx() == staffIdx) {
             shape.add(l->shape().translate(l->pos()));
         }
+    }
+
+    const Note* endNote = item->notes().empty() ? nullptr : (item->up() ? item->upNote() : item->downNote());
+    if (endNote && endNote->vStaffIdx() == staffIdx) {
+        const Stem* stem = item->stem();
+        const Hook* hook = item->hook();
+        if (stem && stem->addToSkyline() && stem->ldata()->isSetShape()) {
+            const RectF stemBbox = stem->shape().bbox().translated(stem->pos());
+            const bool crossLaidOut = stem->ldata()->crossStaffLaidOut;
+            const double yDelta = crossLaidOut ? stem->ldata()->crossStaffEndYDelta : 0.0;
+            const double noteY = endNote->pos().y();
+            const double tipY = (item->up() ? stemBbox.top() : stemBbox.bottom()) - yDelta;
+            if (item->up() && tipY < noteY) {
+                shape.add(RectF(stemBbox.left(), tipY, stemBbox.width(), noteY - tipY), endNote);
+            } else if (!item->up() && tipY > noteY) {
+                shape.add(RectF(stemBbox.left(), noteY, stemBbox.width(), tipY - noteY), endNote);
+            }
+            if (hook && hook->addToSkyline() && hook->ldata()->isSetShape()) {
+                const PointF hookPos = crossLaidOut
+                                       ? (hook->pos() - PointF(0.0, yDelta))
+                                       : hook->pos();
+                shape.add(hook->shape().translate(hookPos));
+            }
+        }
+        addPiercingStemStripToShape(shape, item, stem, stemBbox, staffIdx);
     }
 
     return shape;
