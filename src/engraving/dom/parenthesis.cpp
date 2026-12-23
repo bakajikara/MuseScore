@@ -22,6 +22,8 @@
 
 #include "parenthesis.h"
 
+#include "chord.h"
+#include "note.h"
 #include "segment.h"
 #include "types/typesconv.h"
 
@@ -95,4 +97,37 @@ Color Parenthesis::curColor(const rendering::PaintOptions& opt) const
     return EngravingItem::curColor(getProperty(Pid::VISIBLE).toBool(),
                                    getProperty(Pid::COLOR).value<Color>(),
                                    opt);
+}
+
+staff_idx_t Parenthesis::vStaffIdx() const
+{
+    if (ownershipParent() && ownershipParent()->isChord()) {
+        const Chord* chord = toChord(ownershipParent());
+        for (const NoteParenthesisInfo* info : chord->noteParentheses()) {
+            if ((info->leftParen() == this || info->rightParen() == this) && !info->notes().empty()) {
+                return info->notes().front()->vStaffIdx();
+            }
+        }
+    }
+    return EngravingItem::vStaffIdx();
+}
+
+PointF Parenthesis::pagePos() const
+{
+    PointF p = EngravingItem::pagePos();
+    if (ownershipParent() && ownershipParent()->isChord()) {
+        const Chord* chord = toChord(ownershipParent());
+        p.ry() += chord->staffYDelta(vStaffIdx());
+    }
+    return p;
+}
+
+PointF Parenthesis::canvasPos() const
+{
+    PointF p = EngravingItem::canvasPos();
+    if (ownershipParent() && ownershipParent()->isChord()) {
+        const Chord* chord = toChord(ownershipParent());
+        p.ry() += chord->staffYDelta(vStaffIdx());
+    }
+    return p;
 }

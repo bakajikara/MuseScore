@@ -41,7 +41,14 @@ void EditChord::addChordParentheses(Chord* chord, std::vector<Note*> notes, bool
     if (notes.empty()) {
         return;
     }
-    undoAddParenthesesToNotes(chord, notes, addToLinked, generated);
+    std::map<staff_idx_t, std::vector<Note*> > notesByStaff;
+    for (Note* note : notes) {
+        notesByStaff[note->vStaffIdx()].push_back(note);
+    }
+    for (auto& [staffIdx, staffNotes] : notesByStaff) {
+        UNUSED(staffIdx);
+        undoAddParenthesesToNotes(chord, staffNotes, addToLinked, generated);
+    }
 }
 
 //---------------------------------------------------------
