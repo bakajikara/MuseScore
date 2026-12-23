@@ -327,16 +327,57 @@ void BeamLayout::layout(Beam* item, const LayoutContext& ctx)
             }
         };
 
-        // Compute one unbroken virtual beam line (globalY1, globalY2) relative to beam staff top line
+        // Compute one unbroken virtual beam line (globalY1, globalY2) relative to reference staff top line
         if (!item->userModified()) {
             double globalY1 = 0.0;
             double globalY2 = 0.0;
+
+            staff_idx_t refStaffIdx = item->staffIdx();
+            staff_idx_t upperStaffIdx = item->staffIdx();
+            staff_idx_t lowerStaffIdx = item->staffIdx();
+            bool isCrossBetween = false;
+            double crossRefGap = 0.0;
+
+            if (item->cross()) {
+                const int beamStaff = static_cast<int>(item->staffIdx());
+                upperStaffIdx = static_cast<staff_idx_t>(std::max(0, beamStaff + item->minCRMove()));
+                lowerStaffIdx = static_cast<staff_idx_t>(std::max(0, beamStaff + item->maxCRMove()));
+
+                bool hasAbove = false;
+                bool hasBelow = false;
+                for (const ChordRest* cr : allElements) {
+                    if (cr->isBelowCrossBeam(item)) {
+                        hasBelow = true;
+                    } else {
+                        hasAbove = true;
+                    }
+                }
+
+                if (hasBelow && !hasAbove) {
+                    refStaffIdx = upperStaffIdx;
+                } else if (hasAbove && !hasBelow) {
+                    refStaffIdx = lowerStaffIdx;
+                } else if (hasAbove && hasBelow) {
+                    isCrossBetween = true;
+                    refStaffIdx = upperStaffIdx;
+                    for (const BeamSystemGroup& grp : groups) {
+                        if (grp.system && upperStaffIdx < grp.system->staves().size()
+                            && lowerStaffIdx < grp.system->staves().size()) {
+                            crossRefGap = grp.system->staffYpage(lowerStaffIdx) - grp.system->staffYpage(upperStaffIdx);
+                            break;
+                        }
+                    }
+                }
+            }
 
             BeamTremoloLayout::setupLData(item, ldata, ctx);
             ldata->beamDist = item->beamDist();
             ldata->beamWidth = item->beamWidth();
             ldata->virtualAnchorX = &virtualAnchorX;
             ldata->useStaffRelativeY = true;
+            ldata->staffRelativeRefIdx = refStaffIdx;
+            ldata->crossStaffLowerIdx = isCrossBetween ? lowerStaffIdx : muse::nidx;
+            ldata->crossStaffRefGap = isCrossBetween ? crossRefGap : 0.0;
 
             if (isJianpuStaff) {
                 BeamTremoloLayout::calculateAnchors(item, ldata, ctx, allElements, item->notePositions());
@@ -362,13 +403,77 @@ void BeamLayout::layout(Beam* item, const LayoutContext& ctx)
 
             ldata->virtualAnchorX = nullptr;
             ldata->useStaffRelativeY = false;
+            ldata->staffRelativeRefIdx = muse::nidx;
+            ldata->crossStaffLowerIdx = muse::nidx;
+            ldata->crossStaffRefGap = 0.0;
             item->setSlope((globalY2 - globalY1) / totalWidth);
 
             for (size_t k = 0; k < numGroups; ++k) {
                 const double tStart = sysOffsetX[k] / totalWidth;
                 const double tEnd = (sysOffsetX[k] + groupWidth[k]) / totalWidth;
-                segPy1[k] = globalY1 + tStart * (globalY2 - globalY1);
-                segPy2[k] = globalY1 + tEnd * (globalY2 - globalY1);
+                double y1Ref = globalY1 + tStart * (globalY2 - globalY1);
+                double y2Ref = globalY1 + tEnd * (globalY2 - globalY1);
+
+                const BeamSystemGroup& grp = groups[k];
+                if (grp.system && item->cross()
+                    && refStaffIdx < grp.system->staves().size()
+                    && item->staffIdx() < grp.system->staves().size()) {
+                    if (isCrossBetween && lowerStaffIdx < grp.system->staves().size() && crossRefGap > 0.0) {
+                        const double sysGap = grp.system->staffYpage(lowerStaffIdx) - grp.system->staffYpage(upperStaffIdx);
+                        if (!muse::RealIsEqual(sysGap, crossRefGap)) {
+                            const double halfGapDelta = 0.5 * (sysGap - crossRefGap);
+                            y1Ref += halfGapDelta;
+                            y2Ref += halfGapDelta;
+
+                            // Clamp shifted beam against this system's chord anchors to avoid collisions or stem inversion
+                            ldata->hasOriginPagePos = true;
+                            ldata->originPagePos = PointF(grp.system->pagePos().x(), grp.system->staffYpage(upperStaffIdx));
+                            ldata->useStaffRelativeY = true;
+                            ldata->staffRelativeRefIdx = upperStaffIdx;
+
+                            double pushDown = 0.0;
+                            double pushUp = 0.0;
+                            const double segW = std::max(segEndX[k] - segStartX[k], 0.5 * spatium);
+                            for (const ChordRest* cr : grp.chordRests) {
+                                if (!cr->isChord()) {
+                                    continue;
+                                }
+                                const double cx = BeamTremoloLayout::chordBeamAnchorX(ldata, cr, ChordBeamAnchorType::Middle);
+                                const double tc = std::clamp((cx - segStartX[k]) / segW, 0.0, 1.0);
+                                const double beamY = y1Ref + tc * (y2Ref - y1Ref);
+                                const double anchorY = BeamTremoloLayout::chordBeamAnchorY(ldata, cr);
+                                if (cr->isBelowCrossBeam(item)) {
+                                    pushUp = std::max(pushUp, beamY - anchorY);
+                                } else {
+                                    pushDown = std::max(pushDown, anchorY - beamY);
+                                }
+                            }
+
+                            ldata->hasOriginPagePos = false;
+                            ldata->useStaffRelativeY = false;
+                            ldata->staffRelativeRefIdx = muse::nidx;
+
+                            if (pushDown > 0.0 && pushUp > 0.0) {
+                                const double shift = 0.5 * (pushDown - pushUp);
+                                y1Ref += shift;
+                                y2Ref += shift;
+                            } else if (pushDown > 0.0) {
+                                y1Ref += pushDown;
+                                y2Ref += pushDown;
+                            } else if (pushUp > 0.0) {
+                                y1Ref -= pushUp;
+                                y2Ref -= pushUp;
+                            }
+                        }
+                    }
+
+                    const double refToBeamStaff = grp.system->staffYpage(refStaffIdx) - grp.system->staffYpage(item->staffIdx());
+                    y1Ref += refToBeamStaff;
+                    y2Ref += refToBeamStaff;
+                }
+
+                segPy1[k] = y1Ref;
+                segPy2[k] = y2Ref;
             }
             if (allSystemsCollected) {
                 resizeAndStoreFragments();

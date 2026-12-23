@@ -2133,6 +2133,7 @@ void SystemLayout::updateCrossBeams(System* system, LayoutContext& ctx)
         }
     }
     // Update normal chords cross beams and respective segments
+    std::set<Beam*> updatedBeams;
     for (MeasureBase* mb : system->measures()) {
         if (!mb->isMeasure()) {
             continue;
@@ -2147,12 +2148,17 @@ void SystemLayout::updateCrossBeams(System* system, LayoutContext& ctx)
                     continue;
                 }
                 Chord* chord = toChord(e);
-                if (chord->beam() && (chord->beam()->cross() || chord->beam()->userModified())
-                    && chord->beam()->elements().front() == chord) {
+                Beam* beam = chord->beam();
+                if (beam && (beam->cross() || beam->userModified())
+                    && !beam->elements().empty()
+                    && (beam->elements().front() == chord || beam->isCrossSystem()
+                        || (beam->elements().front()->measure()
+                            && beam->elements().front()->measure()->system() != system))
+                    && updatedBeams.insert(beam).second) {
                     bool prevUp = chord->up();
                     Stem* stem = chord->stem();
                     double prevStemLength = stem ? stem->length() : 0.0;
-                    BeamLayout::layout(chord->beam(), ctx);
+                    BeamLayout::layout(beam, ctx);
                     if (chord->up() != prevUp || (stem && stem->length() != prevStemLength)) {
                         // If the chord has changed direction needs to be re-laid out
                         ChordLayout::layoutChords1(ctx, &seg, chord->vStaffIdx());
@@ -2380,6 +2386,7 @@ void SystemLayout::layout2(System* system, LayoutContext& ctx)
 double SystemLayout::minVertSpaceForCrossStaffBeams(System* system, staff_idx_t staffIdx1, staff_idx_t staffIdx2, LayoutContext& ctx)
 {
     double minSpace = -DBL_MAX;
+    std::set<Beam*> seenBeams;
     track_idx_t startTrack = staffIdx1 * VOICES;
     track_idx_t endTrack = staffIdx2 * VOICES + VOICES;
     for (MeasureBase* mb : system->measures()) {
@@ -2396,7 +2403,7 @@ double SystemLayout::minVertSpaceForCrossStaffBeams(System* system, staff_idx_t 
                     continue;
                 }
                 Beam* beam = toChord(item)->beam();
-                if (!beam || !beam->autoplace() || beam->elements().front() != item) {
+                if (!beam || !beam->autoplace() || !seenBeams.insert(beam).second) {
                     continue;
                 }
                 if (beam->ldata()->crossStaffBeamPos != BeamBase::CrossStaffBeamPosition::BETWEEN) {
@@ -2437,7 +2444,8 @@ double SystemLayout::minVertSpaceForCrossStaffBeams(System* system, staff_idx_t 
 
                     const BeamLineSegment* topBeamLineSegmentForChordAbove = beam->topLevelLineSegmentForElement(limitingChordAbove);
                     const BeamLineSegment* topBeamLineSegmentForChordBelow = beam->topLevelLineSegmentForElement(limitingChordBelow);
-                    if (topBeamLineSegmentForChordAbove->above == topBeamLineSegmentForChordBelow->above) {
+                    if (topBeamLineSegmentForChordAbove && topBeamLineSegmentForChordBelow
+                        && topBeamLineSegmentForChordAbove->above == topBeamLineSegmentForChordBelow->above) {
                         // In this case the two opposing stems overlap the beam height, so we must subtract it
                         int strokeCount = std::min(BeamTremoloLayout::strokeCount(beam->ldata(), limitingChordAbove),
                                                    BeamTremoloLayout::strokeCount(beam->ldata(), limitingChordBelow));

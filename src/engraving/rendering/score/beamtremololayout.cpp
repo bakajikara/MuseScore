@@ -59,6 +59,29 @@ static PointF effectiveItemPagePos(const BeamBase* item, const BeamBase::LayoutD
     return item->pagePos();
 }
 
+static double staffRelativeRefY(const BeamBase::LayoutData* ldata, const ChordRest* cr)
+{
+    if (!ldata->useStaffRelativeY || !ldata->beam || !cr) {
+        return 0.0;
+    }
+    const System* crSys = cr->measure() ? cr->measure()->system() : nullptr;
+    if (!crSys) {
+        return 0.0;
+    }
+    const staff_idx_t refIdx = (ldata->staffRelativeRefIdx != muse::nidx) ? ldata->staffRelativeRefIdx : ldata->beam->staffIdx();
+    if (refIdx >= crSys->staves().size()) {
+        return 0.0;
+    }
+    double refY = crSys->staffYpage(refIdx);
+    if (ldata->crossStaffRefGap > 0.0 && ldata->crossStaffLowerIdx != muse::nidx
+        && ldata->crossStaffLowerIdx < crSys->staves().size()
+        && cr->vStaffIdx() == ldata->crossStaffLowerIdx) {
+        const double sysGap = crSys->staffYpage(ldata->crossStaffLowerIdx) - refY;
+        refY += (sysGap - ldata->crossStaffRefGap);
+    }
+    return refY;
+}
+
 void BeamTremoloLayout::setupLData(const BeamBase* item, BeamBase::LayoutData* ldata, const LayoutContext& ctx)
 {
     bool isGrace = false;
@@ -199,8 +222,7 @@ void BeamTremoloLayout::offsetBeamToRemoveCollisions(const BeamBase* item, const
                 const Note* note = ldata->up ? toChord(chordRest)->downNote() : toChord(chordRest)->upNote();
                 double noteRefY = itemPagePos.y();
                 if (ldata->useStaffRelativeY && ldata->beam) {
-                    const System* noteSys = chordRest->measure() ? chordRest->measure()->system() : nullptr;
-                    noteRefY = noteSys ? noteSys->staffYpage(ldata->beam->staffIdx()) : 0.0;
+                    noteRefY = staffRelativeRefY(ldata, chordRest);
                 }
                 const double noteAnchor = (ldata->up ? note->stemUpSE().y() : note->stemDownNW().y()) + note->pagePos().y()
                                           - noteRefY;
@@ -786,7 +808,10 @@ bool BeamTremoloLayout::calculateAnchors(const BeamBase* item, BeamBase::LayoutD
 
     const int staffLines = ctx.dom().staff(closestStaffToBeam)->lines(ldata->tick);
     // This is the middle of the stave if the notes are normal size or the second line from the bottom if notes are small
-    const int targetLine = getTargetStaffLine(ldata, ctx, startChord, endChord, staffLines, closestStaffToBeam, item->staffIdx());
+    const staff_idx_t actualBeamStaffIdx = (ldata->useStaffRelativeY && ldata->staffRelativeRefIdx != muse::nidx)
+                                           ? ldata->staffRelativeRefIdx
+                                           : item->staffIdx();
+    const int targetLine = getTargetStaffLine(ldata, ctx, startChord, endChord, staffLines, closestStaffToBeam, actualBeamStaffIdx);
 
     int slant
         = computeDesiredSlant(item, ldata, startPos, endPos, chordsClosestToBeam, targetLine, dictator, pointer);
@@ -888,7 +913,7 @@ bool BeamTremoloLayout::calculateAnchorsCross(const BeamBase* item, BeamBase::La
     bool penultimateTopIsSame = false;
     bool penultimateBottomIsSame = false;
     double maxY = std::numeric_limits<double>::max();
-    double minY = std::numeric_limits<double>::min();
+    double minY = std::numeric_limits<double>::lowest();
     // Get switches between above & below the beam
     // The direction is neutral if there is more than one switch
     bool prevBelowBeam = ldata->elements.front()->isBelowCrossBeam(item);
@@ -1058,11 +1083,11 @@ bool BeamTremoloLayout::calculateAnchorsCross(const BeamBase* item, BeamBase::La
             // we can't rely on comparing topFirst and bottomFirst ->tick() because beamed
             // graces have the same tick
             if (ldata->elements[0] == topFirst) {
-                yFirst = StemLayout::stemPos(topFirst).y();
-                yLast = StemLayout::stemPos(bottomFirst).y();
+                yFirst = StemLayout::stemPos(topFirst).y() - staffRelativeRefY(ldata, topFirst);
+                yLast = StemLayout::stemPos(bottomFirst).y() - staffRelativeRefY(ldata, bottomFirst);
             } else {
-                yFirst = StemLayout::stemPos(bottomFirst).y();
-                yLast = StemLayout::stemPos(topFirst).y();
+                yFirst = StemLayout::stemPos(bottomFirst).y() - staffRelativeRefY(ldata, bottomFirst);
+                yLast = StemLayout::stemPos(topFirst).y() - staffRelativeRefY(ldata, topFirst);
             }
             int desiredSlant = round((yFirst - yLast) / spatium);
             int slant = std::min(std::abs(desiredSlant), getMaxSlope(ldata));
@@ -1462,13 +1487,7 @@ double BeamTremoloLayout::chordBeamAnchorX(const BeamBase::LayoutData* ldata, co
 
 double BeamTremoloLayout::chordBeamAnchorY(const BeamBase::LayoutData* ldata, const ChordRest* cr)
 {
-    double staffRefY = 0.0;
-    if (ldata->useStaffRelativeY && ldata->beam) {
-        const System* crSys = cr->measure() ? cr->measure()->system() : nullptr;
-        if (crSys) {
-            staffRefY = crSys->staffYpage(ldata->beam->staffIdx());
-        }
-    }
+    double staffRefY = staffRelativeRefY(ldata, cr);
 
     if (!cr->isChord()) {
         return cr->pagePos().y() - staffRefY;

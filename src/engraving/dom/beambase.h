@@ -188,6 +188,9 @@ public:
         PointF originPagePos;
         const std::unordered_map<const ChordRest*, VirtualChordX>* virtualAnchorX = nullptr;
         bool useStaffRelativeY = false;
+        staff_idx_t staffRelativeRefIdx = muse::nidx;
+        staff_idx_t crossStaffLowerIdx = muse::nidx;
+        double crossStaffRefGap = 0.0;
 
         void setAnchors(PointF startA, PointF endA) { startAnchor = startA; endAnchor = endA; }
         bool isValid() const override { return !(beamType == BeamType::INVALID); }

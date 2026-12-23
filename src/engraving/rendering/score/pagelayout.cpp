@@ -316,6 +316,7 @@ void PageLayout::collectPage(LayoutContext& ctx)
 
     Fraction stick2 = Fraction(-1, 1);
     for (System* s : page->systems()) {
+        std::set<Beam*> laidOutCrossBeams;
         for (MeasureBase* mb : s->measures()) {
             if (!mb->isMeasure()) {
                 continue;
@@ -336,9 +337,15 @@ void PageLayout::collectPage(LayoutContext& ctx)
                             continue;
                         }
                         ChordRest* cr = toChordRest(e2);
-                        if (BeamLayout::isStartOfCrossBeam(cr)) {                           // layout cross staff beams
-                            TLayout::layoutBeam(cr->beam(), ctx);
-                            BeamLayout::checkCrossPosAndStemConsistency(cr->beam(), ctx);
+                        Beam* crBeam = cr->beam();
+                        if (crBeam && crBeam->cross()
+                            && !crBeam->elements().empty()
+                            && (BeamLayout::isStartOfCrossBeam(cr) || crBeam->isCrossSystem()
+                                || (crBeam->elements().front()->measure()
+                                    && crBeam->elements().front()->measure()->system() != s))
+                            && laidOutCrossBeams.insert(crBeam).second) {                           // layout cross staff beams
+                            TLayout::layoutBeam(crBeam, ctx);
+                            BeamLayout::checkCrossPosAndStemConsistency(crBeam, ctx);
                         }
                         if (TupletLayout::notTopTuplet(cr)) {
                             // fix layout of tuplets
