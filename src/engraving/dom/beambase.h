@@ -22,6 +22,8 @@
 #ifndef MU_ENGRAVING_BEAMBASE_H
 #define MU_ENGRAVING_BEAMBASE_H
 
+#include <unordered_map>
+
 #include "engravingitem.h"
 
 namespace mu::engraving {
@@ -176,6 +178,16 @@ public:
         CrossStaffBeamPosition crossStaffBeamPos = CrossStaffBeamPosition::INVALID;
         const Chord* limitingChordAbove = nullptr; // <-
         const Chord* limitingChordBelow = nullptr; // <- For cross-staff spacing and centering
+
+        struct VirtualChordX {
+            double startX = 0.0;
+            double midX = 0.0;
+            double endX = 0.0;
+        };
+        bool hasOriginPagePos = false;
+        PointF originPagePos;
+        const std::unordered_map<const ChordRest*, VirtualChordX>* virtualAnchorX = nullptr;
+        bool useStaffRelativeY = false;
 
         void setAnchors(PointF startA, PointF endA) { startAnchor = startA; endAnchor = endA; }
         bool isValid() const override { return !(beamType == BeamType::INVALID); }

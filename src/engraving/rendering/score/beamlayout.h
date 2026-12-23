@@ -69,11 +69,18 @@ private:
     static void layout2(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx, const std::vector<ChordRest*>& chordRests,
                         SpannerSegmentType, int frag);
 
+    struct SystemBeamSpan {
+        size_t firstGlobalIndex = 0;
+        int incomingLevels = 0;
+        int outgoingLevels = 0;
+    };
+
     static void createBeamLineSegments(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx,
-                                       const std::vector<ChordRest*>& chordRests);
+                                       const std::vector<ChordRest*>& chordRests,
+                                       const SystemBeamSpan& span);
     static bool calcIsBeamletBefore(const Beam* item, Chord* chord, int i, int level, bool isAfter32Break, bool isAfter64Break);
     static void createBeamLineSegment(Beam* item, BeamSegment* sysSeg, ChordRest* startChord, ChordRest* endChord, int level,
-                                      bool shortStems);
+                                      bool shortStems, bool startAtLeftBoundary = false, bool endAtRightBoundary = false);
     static void createBeamletLineSegment(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx, ChordRest* chord, bool isBefore,
                                          int level);
 
