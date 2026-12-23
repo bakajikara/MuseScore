@@ -73,6 +73,8 @@ private:
         size_t firstGlobalIndex = 0;
         int incomingLevels = 0;
         int outgoingLevels = 0;
+        double sysOffsetX = 0.0;
+        double totalWidth = 0.0;
     };
 
     static void createBeamLineSegments(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx,
@@ -80,9 +82,10 @@ private:
                                        const SystemBeamSpan& span);
     static bool calcIsBeamletBefore(const Beam* item, Chord* chord, int i, int level, bool isAfter32Break, bool isAfter64Break);
     static void createBeamLineSegment(Beam* item, BeamSegment* sysSeg, ChordRest* startChord, ChordRest* endChord, int level,
-                                      bool shortStems, bool startAtLeftBoundary = false, bool endAtRightBoundary = false);
+                                      bool shortStems, bool startAtLeftBoundary = false, bool endAtRightBoundary = false,
+                                      double sysOffsetX = 0.0, double totalWidth = 0.0);
     static void createBeamletLineSegment(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx, ChordRest* chord, bool isBefore,
-                                         int level);
+                                         int level, double sysOffsetX = 0.0, double totalWidth = 0.0);
 
     static bool computeUpForMovedCross(Beam* item);
 };

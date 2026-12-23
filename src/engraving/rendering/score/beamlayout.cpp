@@ -559,7 +559,9 @@ void BeamLayout::layout(Beam* item, const LayoutContext& ctx)
             const SystemBeamSpan span {
                 grp.firstGlobalIndex,
                 k > 0 ? crossingLevels[k - 1] : 0,
-                (k + 1 < numGroups) ? crossingLevels[k] : 0
+                (k + 1 < numGroups) ? crossingLevels[k] : 0,
+                sysOffsetX[k],
+                totalWidth
             };
             createBeamLineSegments(item, sysSeg, ctx, grp.chordRests, span);
 
@@ -1714,7 +1716,8 @@ void BeamLayout::createBeamLineSegments(Beam* item, BeamSegment* sysSeg, const L
                 }
                 if (segStartsAtLeft && endCr) {
                     createBeamLineSegment(item, sysSeg, startCr, endCr, level, frenchStyleBeams,
-                                          /*startAtLeftBoundary*/ true, /*endAtRightBoundary*/ false);
+                                          /*startAtLeftBoundary*/ true, /*endAtRightBoundary*/ false,
+                                          span.sysOffsetX, span.totalWidth);
                     segStartsAtLeft = false;
                 } else if (startCr && endCr && levelHasBeam) {
                     if (startCr == endCr && startCr->isChord()) {
@@ -1724,9 +1727,11 @@ void BeamLayout::createBeamLineSegments(Beam* item, BeamSegment* sysSeg, const L
                                                                    level,
                                                                    previousBreak16,
                                                                    previousBreak32);
-                        createBeamletLineSegment(item, sysSeg, ctx, toChord(startCr), isBeamletBefore, level);
+                        createBeamletLineSegment(item, sysSeg, ctx, toChord(startCr), isBeamletBefore, level,
+                                                 span.sysOffsetX, span.totalWidth);
                     } else if (startCr != endCr) {
-                        createBeamLineSegment(item, sysSeg, startCr, endCr, level, frenchStyleBeams);
+                        createBeamLineSegment(item, sysSeg, startCr, endCr, level, frenchStyleBeams,
+                                              false, false, span.sysOffsetX, span.totalWidth);
                     }
                 }
                 bool setCr = chordRest && chordRest->isChord() && breakBeam && level < chordRest->beams();
@@ -1745,7 +1750,7 @@ void BeamLayout::createBeamLineSegments(Beam* item, BeamSegment* sysSeg, const L
         if (segStartsAtLeft || endsAtRight) {
             if ((segStartsAtLeft || startCr) && (endsAtRight || endCr)) {
                 createBeamLineSegment(item, sysSeg, startCr, endCr, level, frenchStyleBeams,
-                                      segStartsAtLeft, endsAtRight);
+                                      segStartsAtLeft, endsAtRight, span.sysOffsetX, span.totalWidth);
             }
         } else if (startCr && (endCr || breakBeam)) {
             if ((startCr == endCr || !endCr) && startCr->isChord()) {
@@ -1763,9 +1768,11 @@ void BeamLayout::createBeamLineSegments(Beam* item, BeamSegment* sysSeg, const L
                     const int gIdx = static_cast<int>(muse::indexOf(allElements, startCr));
                     isBefore = calcIsBeamletBefore(item, toChord(startCr), gIdx, level, previousBreak16, previousBreak32);
                 }
-                createBeamletLineSegment(item, sysSeg, ctx, toChord(startCr), isBefore, level);
+                createBeamletLineSegment(item, sysSeg, ctx, toChord(startCr), isBefore, level,
+                                         span.sysOffsetX, span.totalWidth);
             } else if (endCr) {
-                createBeamLineSegment(item, sysSeg, startCr, endCr, level, frenchStyleBeams);
+                createBeamLineSegment(item, sysSeg, startCr, endCr, level, frenchStyleBeams,
+                                      false, false, span.sysOffsetX, span.totalWidth);
             }
         }
         level++;
@@ -1879,7 +1886,8 @@ static inline int computeStemLengthAdjustmentSteps(const ChordRest* cr, bool isS
 }
 
 void BeamLayout::createBeamLineSegment(Beam* item, BeamSegment* sysSeg, ChordRest* startCr, ChordRest* endCr, int level,
-                                       bool frenchStyleBeams, bool startAtLeftBoundary, bool endAtRightBoundary)
+                                       bool frenchStyleBeams, bool startAtLeftBoundary, bool endAtRightBoundary,
+                                       double sysOffsetX, double totalWidth)
 {
     IF_ASSERT_FAILED((startAtLeftBoundary || startCr) && (endAtRightBoundary || endCr)) {
         return;
@@ -1947,6 +1955,8 @@ void BeamLayout::createBeamLineSegment(Beam* item, BeamSegment* sysSeg, ChordRes
     int beamsBelow = 0; // how many beams below level 0?
     int beamsAbove = 0; // how many beams above level 0?
 
+    const double effectiveTotalWidth = totalWidth > 0.0 ? totalWidth : (sysSeg->endAnchor().x() - sysSeg->startAnchor().x());
+
     // avoid adjusting for beams on opposite side of level 0
     if (level != 0) {
         for (const BeamLineSegment* beam : sysSeg->beamLineSegments()) {
@@ -1965,9 +1975,12 @@ void BeamLayout::createBeamLineSegment(Beam* item, BeamSegment* sysSeg, ChordRes
             endY -= verticalOffset * item->growLeft();
         } else {
             // Feathered beams
-            const double anchorWidth = sysSeg->endAnchor().x() - sysSeg->startAnchor().x();
-            double startProportionAlongX = muse::RealIsNull(anchorWidth) ? 0.0 : (startX - sysSeg->startAnchor().x()) / anchorWidth;
-            double endProportionAlongX = muse::RealIsNull(anchorWidth) ? 0.0 : (endX - sysSeg->startAnchor().x()) / anchorWidth;
+            double startProportionAlongX = muse::RealIsNull(effectiveTotalWidth)
+                                           ? 0.0
+                                           : (sysOffsetX + (startX - sysSeg->startAnchor().x())) / effectiveTotalWidth;
+            double endProportionAlongX = muse::RealIsNull(effectiveTotalWidth)
+                                         ? 0.0
+                                         : (sysOffsetX + (endX - sysSeg->startAnchor().x())) / effectiveTotalWidth;
 
             double grow1 = startProportionAlongX * (item->growRight() - item->growLeft()) + item->growLeft();
             double grow2 = endProportionAlongX * (item->growRight() - item->growLeft()) + item->growLeft();
@@ -2018,8 +2031,9 @@ void BeamLayout::createBeamLineSegment(Beam* item, BeamSegment* sysSeg, ChordRes
                 double grow = item->growLeft();
                 if (!muse::RealIsEqual(item->growLeft(), item->growRight())) {
                     double anchorX = BeamTremoloLayout::chordBeamAnchorX(item->ldata(), chord, ChordBeamAnchorType::Middle);
-                    const double anchorWidth = sysSeg->endAnchor().x() - sysSeg->startAnchor().x();
-                    double proportionAlongX = muse::RealIsNull(anchorWidth) ? 0.0 : (anchorX - sysSeg->startAnchor().x()) / anchorWidth;
+                    double proportionAlongX = muse::RealIsNull(effectiveTotalWidth)
+                                              ? 0.0
+                                              : (sysOffsetX + (anchorX - sysSeg->startAnchor().x())) / effectiveTotalWidth;
                     grow = proportionAlongX * (item->growRight() - item->growLeft()) + item->growLeft();
                 }
 
@@ -2045,11 +2059,12 @@ void BeamLayout::createBeamLineSegment(Beam* item, BeamSegment* sysSeg, ChordRes
 }
 
 void BeamLayout::createBeamletLineSegment(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx, ChordRest* cr, bool isBefore,
-                                          int level)
+                                          int level, double sysOffsetX, double totalWidth)
 {
     // Jianpu uses a full-width beam across the same chord/rest instead of a beamlet.
     if (item->onJianpuStaff()) {
-        createBeamLineSegment(item, sysSeg, cr, cr, level, ctx.conf().styleB(Sid::frenchStyleBeams));
+        createBeamLineSegment(item, sysSeg, cr, cr, level, ctx.conf().styleB(Sid::frenchStyleBeams),
+                              false, false, sysOffsetX, totalWidth);
         return;
     }
 
@@ -2088,9 +2103,13 @@ void BeamLayout::createBeamletLineSegment(Beam* item, BeamSegment* sysSeg, const
         endY -= verticalOffset * item->growLeft();
     } else {
         // Feathered beams
-        const double anchorWidth = sysSeg->endAnchor().x() - sysSeg->startAnchor().x();
-        double startProportionAlongX = muse::RealIsNull(anchorWidth) ? 0.0 : (startX - sysSeg->startAnchor().x()) / anchorWidth;
-        double endProportionAlongX = muse::RealIsNull(anchorWidth) ? 0.0 : (endX - sysSeg->startAnchor().x()) / anchorWidth;
+        const double effectiveTotalWidth = totalWidth > 0.0 ? totalWidth : (sysSeg->endAnchor().x() - sysSeg->startAnchor().x());
+        double startProportionAlongX = muse::RealIsNull(effectiveTotalWidth)
+                                       ? 0.0
+                                       : (sysOffsetX + (startX - sysSeg->startAnchor().x())) / effectiveTotalWidth;
+        double endProportionAlongX = muse::RealIsNull(effectiveTotalWidth)
+                                     ? 0.0
+                                     : (sysOffsetX + (endX - sysSeg->startAnchor().x())) / effectiveTotalWidth;
 
         double grow1 = startProportionAlongX * (item->growRight() - item->growLeft()) + item->growLeft();
         double grow2 = endProportionAlongX * (item->growRight() - item->growLeft()) + item->growLeft();
