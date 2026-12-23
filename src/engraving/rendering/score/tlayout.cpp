@@ -2446,8 +2446,12 @@ void TLayout::layoutFingering(const Fingering* item, Fingering::LayoutData* ldat
             const Measure* measure = segment->measure();
             double sp = item->spatium();
             double md = item->minDistance().val() * sp;
-            const SysStaff* ss = measure->system()->staff(chord->vStaffIdx());
-            const Staff* vStaff = chord->staff();           // TODO: use current height at tick
+            const staff_idx_t noteStaffIdx = note->vStaffIdx();
+            const SysStaff* ss = measure->system()->staff(noteStaffIdx);
+            const Staff* vStaff = item->score()->staff(noteStaffIdx);
+            if (!vStaff) {
+                vStaff = chord->staff();
+            }
 
             LD_CONDITION(measure->ldata()->isSetPos());
             LD_CONDITION(segment->ldata()->isSetPos());
@@ -2486,10 +2490,20 @@ void TLayout::layoutFingering(const Fingering* item, Fingering::LayoutData* ldat
                     }
                     // force extra space above staff & chord (but not other fingerings)
                     double top = 0.0;
-                    if (chord->up() && chord->beam() && stem) {
-                        top = std::min(0.0, stem->y() + stem->ldata()->bbox().top());
+                    if (chord->up() && chord->beam() && stem && chord->upNote()->vStaffIdx() == noteStaffIdx) {
+                        const double yDelta = (chord->hasCrossStaffNotes() && stem->ldata()->crossStaffLaidOut)
+                                              ? stem->ldata()->crossStaffEndYDelta
+                                              : 0.0;
+                        top = std::min(0.0, stem->y() - yDelta + stem->ldata()->bbox().top());
                     } else {
                         const Note* un = chord->upNote();
+                        if (chord->hasCrossStaffNotes()) {
+                            for (const Note* n : chord->notes()) {
+                                if (n->vStaffIdx() == noteStaffIdx) {
+                                    un = n;
+                                }
+                            }
+                        }
                         top = std::min(0.0, un->y() + un->ldata()->bbox().top());
                     }
                     top -= md;
@@ -2516,10 +2530,21 @@ void TLayout::layoutFingering(const Fingering* item, Fingering::LayoutData* ldat
                     }
                     // force extra space below staff & chord (but not other fingerings)
                     double bottom;
-                    if (!chord->up() && chord->beam() && stem) {
-                        bottom = std::max(vStaff->staffHeight(item->tick()), stem->y() + stem->ldata()->bbox().bottom());
+                    if (!chord->up() && chord->beam() && stem && chord->downNote()->vStaffIdx() == noteStaffIdx) {
+                        const double yDelta = (chord->hasCrossStaffNotes() && stem->ldata()->crossStaffLaidOut)
+                                              ? stem->ldata()->crossStaffEndYDelta
+                                              : 0.0;
+                        bottom = std::max(vStaff->staffHeight(item->tick()), stem->y() - yDelta + stem->ldata()->bbox().bottom());
                     } else {
                         const Note* dn = chord->downNote();
+                        if (chord->hasCrossStaffNotes()) {
+                            for (const Note* n : chord->notes()) {
+                                if (n->vStaffIdx() == noteStaffIdx) {
+                                    dn = n;
+                                    break;
+                                }
+                            }
+                        }
                         bottom = std::max(vStaff->staffHeight(item->tick()), dn->y() + dn->ldata()->bbox().bottom());
                     }
                     bottom += md;

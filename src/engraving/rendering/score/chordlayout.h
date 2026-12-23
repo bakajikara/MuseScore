@@ -117,6 +117,7 @@ public:
     static void updateLineAttachPoints(Chord* chord, bool isFirstInMeasure, LayoutContext& ctx);
 
     static void layoutChordBaseFingering(Chord* chord, System* system, LayoutContext& ctx);
+    static void relayoutCrossStaffArticulationsAndFingerings(Chord* chord, System* system, LayoutContext& ctx);
 
     static void layoutJianpuDurationLines(Chord* item, LayoutContext& ctx);
     static void layoutJianpuOctaveDots(Chord* item, LayoutContext& ctx);

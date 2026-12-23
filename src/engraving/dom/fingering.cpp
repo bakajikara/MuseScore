@@ -61,6 +61,14 @@ Fingering::Fingering(DummyParentOr<Note> parent, ElementFlags ef)
 {
 }
 
+staff_idx_t Fingering::vStaffIdx() const
+{
+    if (const Note* n = note()) {
+        return n->vStaffIdx();
+    }
+    return TextBase::vStaffIdx();
+}
+
 //---------------------------------------------------------
 //   layoutType
 //---------------------------------------------------------
@@ -134,7 +142,7 @@ bool Fingering::isOnCrossBeamSide() const
         return false;
     }
     return layoutType() == ElementType::CHORD
-           && chord->beam() && (chord->beam()->cross() || chord->staffMove() != 0)
+           && chord->beam() && (chord->beam()->cross() || chord->staffMove() != 0 || chord->hasCrossStaffNotes())
            && placeAbove() == chord->up();
 }
 

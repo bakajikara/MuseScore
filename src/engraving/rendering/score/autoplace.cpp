@@ -41,7 +41,8 @@ using namespace muse;
 using namespace mu::engraving;
 using namespace mu::engraving::rendering::score;
 
-void Autoplace::autoplaceSegmentElement(const EngravingItem* item, EngravingItem::LayoutData* ldata, bool above, bool add)
+void Autoplace::autoplaceSegmentElement(const EngravingItem* item, EngravingItem::LayoutData* ldata, bool above, bool add,
+                                        staff_idx_t targetStaffIdx, double staffYDelta)
 {
     const Segment* segment = toSegment(item->findAncestor(ElementType::SEGMENT));
     const Measure* measure = segment ? segment->measure() : nullptr;
@@ -57,7 +58,7 @@ void Autoplace::autoplaceSegmentElement(const EngravingItem* item, EngravingItem
     const double minSkylineHorizontalClearance = item->isArticulationOrFermata() ? 0.0 : item->style().styleAbsolute(
         Sid::skylineMinHorizontalClearance) * item->mag();
 
-    doAutoplaceElement(item, ldata, system, above, add, minSkylineHorizontalClearance, spatium);
+    doAutoplaceElement(item, ldata, system, above, add, minSkylineHorizontalClearance, spatium, targetStaffIdx, staffYDelta);
 }
 
 void Autoplace::autoplaceMeasureElement(const EngravingItem* item, EngravingItem::LayoutData* ldata, bool above, bool add)
@@ -177,7 +178,8 @@ double Autoplace::distanceToMoveItem(const EngravingItem* item, const SkylineLin
 }
 
 void Autoplace::doAutoplaceElement(const EngravingItem* item, EngravingItem::LayoutData* ldata, const System* system, bool above, bool add,
-                                   double minSkylineHorizontalClearance, double spatium)
+                                   double minSkylineHorizontalClearance, double spatium,
+                                   staff_idx_t targetStaffIdx, double staffYDelta)
 {
     DO_ASSERT(item->autoplaceApplies());
     IF_ASSERT_FAILED(system) {
@@ -188,7 +190,7 @@ void Autoplace::doAutoplaceElement(const EngravingItem* item, EngravingItem::Lay
         return;
     }
 
-    const staff_idx_t staffIdx = item->effectiveStaffIdx();
+    const staff_idx_t staffIdx = targetStaffIdx != muse::nidx ? targetStaffIdx : item->effectiveStaffIdx();
     if (staffIdx == muse::nidx) {
         return;
     }
@@ -207,7 +209,7 @@ void Autoplace::doAutoplaceElement(const EngravingItem* item, EngravingItem::Lay
     if (item->isSpannerSegment()) {
         shape.translate(item->ldata()->pos());
     } else {
-        shape.translate(item->systemPos() - item->offset() + item->staffOffset());
+        shape.translate(item->systemPos() - item->offset() + item->staffOffset() - PointF(0.0, staffYDelta));
     }
 
     const double yd = distanceToMoveItem(item, staffSkyline, shape, above, minSkylineHorizontalClearance, minDistance);

@@ -43,6 +43,11 @@ void ArpeggioLayout::layoutArpeggio2(Arpeggio* item, LayoutContext& ctx)
         return;
     }
 
+    if (Chord* chord = item->chord(); chord && chord->hasCrossStaffNotes()) {
+        Note* upNote = chord->upNote();
+        item->mutldata()->setPosY(upNote->pos().y() + chord->staffYDelta(upNote->vStaffIdx()) - upNote->headHeight() * 0.5);
+    }
+
     TLayout::layoutItem(item, ctx);
 }
 

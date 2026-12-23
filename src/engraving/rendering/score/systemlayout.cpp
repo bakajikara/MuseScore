@@ -2665,9 +2665,10 @@ static bool itemIsPlacedAbove(const EngravingItem* item)
     return item->placeAbove();
 }
 
-void SystemLayout::removeElementFromSkyline(EngravingItem* element, const System* system)
+void SystemLayout::removeElementFromSkyline(EngravingItem* element, const System* system, staff_idx_t targetStaffIdx)
 {
-    Skyline& skyline = system->staff(element->staffIdx())->skyline();
+    const staff_idx_t staffIdx = targetStaffIdx != muse::nidx ? targetStaffIdx : element->staffIdx();
+    Skyline& skyline = system->staff(staffIdx)->skyline();
     SkylineLine& skylineLine = itemIsPlacedAbove(element) ? skyline.north() : skyline.south();
 
     skylineLine.remove_if([element](ShapeElement& shapeEl) {
@@ -2675,9 +2676,10 @@ void SystemLayout::removeElementFromSkyline(EngravingItem* element, const System
     });
 }
 
-void SystemLayout::updateSkylineForElement(EngravingItem* element, const System* system, double yMove)
+void SystemLayout::updateSkylineForElement(EngravingItem* element, const System* system, double yMove, staff_idx_t targetStaffIdx)
 {
-    Skyline& skyline = system->staff(element->staffIdx())->skyline();
+    const staff_idx_t staffIdx = targetStaffIdx != muse::nidx ? targetStaffIdx : element->staffIdx();
+    Skyline& skyline = system->staff(staffIdx)->skyline();
     SkylineLine& skylineLine = itemIsPlacedAbove(element) ? skyline.north() : skyline.south();
     for (ShapeElement& shapeEl : skylineLine.elements()) {
         const EngravingItem* itemInSkyline = shapeEl.item();

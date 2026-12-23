@@ -551,7 +551,9 @@ bool Slur::isCrossStaff()
 {
     return startCR() && endCR()
            && (startCR()->staffMove() != 0 || endCR()->staffMove() != 0
-               || startCR()->vStaffIdx() != endCR()->vStaffIdx());
+               || startCR()->vStaffIdx() != endCR()->vStaffIdx()
+               || (startCR()->isChord() && toChord(startCR())->hasCrossStaffNotes())
+               || (endCR()->isChord() && toChord(endCR())->hasCrossStaffNotes()));
 }
 
 bool Slur::hasCrossBeams()

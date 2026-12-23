@@ -58,6 +58,7 @@
 #include "slurtielayout.h"
 #include "systemlayout.h"
 #include "tlayout.h"
+#include "tremololayout.h"
 #include "tupletlayout.h"
 #include "verticalgapdata.h"
 #include "systemheaderlayout.h"
@@ -399,16 +400,26 @@ void PageLayout::collectPage(LayoutContext& ctx)
                                 }
                             }
                             ChordLayout::layoutSpanners(c, ctx);
-                            if (c->tremoloTwoChord()) {
+                            if (TremoloSingleChord* tremolo = c->tremoloSingleChord()) {
+                                if (c->hasCrossStaffNotes()) {
+                                    TremoloLayout::layout(tremolo, tremolo->mutldata(), ctx);
+                                }
+                            } else if (c->tremoloTwoChord()) {
                                 TremoloTwoChord* t = c->tremoloTwoChord();
                                 Chord* c1 = t->chord1();
                                 Chord* c2 = t->chord2();
-                                if (c1 && c2 && (c1->staffMove() || c2->staffMove())) {
+                                if (c1 && c2 && (c1->staffMove() || c2->staffMove() || c1->hasCrossStaffNotes() || c2->hasCrossStaffNotes())) {
+                                    if (c2->hasCrossStaffNotes() && !c2->beam()) {
+                                        ChordLayout::layoutCrossStaffStem(c2, ctx);
+                                    }
                                     // For cross-staff tremolo, vertical justification may have changed
                                     // staff distances, and therefore also stem directions, so re-compute them
                                     ChordLayout::computeUp(c1, ctx);     // This will also call a tremolo layout
                                     ChordLayout::computeUp(c2, ctx);
                                 }
+                            }
+                            if (c->hasCrossStaffNotes()) {
+                                ChordLayout::relayoutCrossStaffArticulationsAndFingerings(c, s, ctx);
                             }
                         }
                     } else if (e2->isBarLine()) {
@@ -539,7 +550,7 @@ void PageLayout::layoutArticAndFingeringOnCrossStaffBeams(LayoutContext& ctx, Sy
                 }
 
                 Chord* c = toChord(item);
-                bool hasCrossBeam = c->beam() && (c->beam()->cross() || c->staffMove() != 0);
+                bool hasCrossBeam = c->beam() && (c->beam()->cross() || c->staffMove() != 0 || BeamLayout::hasCrossStaffChord(c->beam()));
                 if (!hasCrossBeam) {
                     continue;
                 }
@@ -560,7 +571,7 @@ void PageLayout::layoutArticAndFingeringOnCrossStaffBeams(LayoutContext& ctx, Sy
                                 const RectF r = fingering->ldata()->bbox().translated(
                                     fingering->pos() + n->pos() + n->chord()->pos() + segment.pos()
                                     + segment.measure()->pos());
-                                system->staff(fingering->note()->chord()->vStaffIdx())->skyline().add(r, fingering);
+                                system->staff(n->vStaffIdx())->skyline().add(r, fingering);
                             }
                         }
                     }

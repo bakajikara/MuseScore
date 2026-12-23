@@ -555,9 +555,11 @@ void SlurTieLayout::slurPos(Slur* item, SlurTiePos* sp, LayoutContext& ctx)
                 double hookWidth = hook->width() * hook->mag();
                 pt.rx() = (hookWidth * straightStemXOffset) + (hook->pos().x() + sc->x());
                 if (item->up()) {
-                    pt.ry() = sc->downNote()->pos().y() - stem1->height() - (beamClearance * _spatium * .7);
+                    pt.ry() = sc->downNote()->pos().y() + sc->staffYDelta(sc->downNote()->vStaffIdx())
+                              - stem1->height() - (beamClearance * _spatium * .7);
                 } else {
-                    pt.ry() = sc->upNote()->pos().y() + stem1->height() + (beamClearance * _spatium * .7);
+                    pt.ry() = sc->upNote()->pos().y() + sc->staffYDelta(sc->upNote()->vStaffIdx())
+                              + stem1->height() + (beamClearance * _spatium * .7);
                 }
             }
         }
@@ -620,7 +622,7 @@ void SlurTieLayout::slurPos(Slur* item, SlurTiePos* sp, LayoutContext& ctx)
         if (useJianpu) {
             po.ry() = jianpuY;
         } else if (note1) {
-            po.ry() = note1->pos().y();
+            po.ry() = note1->pos().y() + sc->staffYDelta(note1->vStaffIdx());
         } else if (item->up()) {
             po.ry() = scr->ldata()->bbox().top();
         } else {
@@ -717,15 +719,17 @@ void SlurTieLayout::slurPos(Slur* item, SlurTiePos* sp, LayoutContext& ctx)
                     }
 
                     // differential in note positions
-                    double yd  = (n2 ? n2->pos().y() : ecr->pos().y()) - n1->pos().y();
+                    double n1y = n1->pos().y() + sc->staffYDelta(n1->vStaffIdx());
+                    double n2y = n2 ? n2->pos().y() + ec->staffYDelta(n2->vStaffIdx()) : ecr->pos().y();
+                    double yd  = n2y - n1y;
                     yd *= .5;
 
                     // float along stem according to differential
                     double sh = stem1 ? stem1->height() : 0.0;
                     if (item->up() && yd < 0.0) {
-                        po.ry() = std::max(po.y() + yd, sc->downNote()->pos().y() - sh - _spatium);
+                        po.ry() = std::max(po.y() + yd, sc->downNote()->pos().y() + sc->staffYDelta(sc->downNote()->vStaffIdx()) - sh - _spatium);
                     } else if (!item->up() && yd > 0.0) {
-                        po.ry() = std::min(po.y() + yd, sc->upNote()->pos().y() + sh + _spatium);
+                        po.ry() = std::min(po.y() + yd, sc->upNote()->pos().y() + sc->staffYDelta(sc->upNote()->vStaffIdx()) + sh + _spatium);
                     }
 
                     // account for articulations
@@ -758,7 +762,7 @@ void SlurTieLayout::slurPos(Slur* item, SlurTiePos* sp, LayoutContext& ctx)
             if (useJianpu) {
                 po.ry() = jianpuY;
             } else if (note2) {
-                po.ry() = note2->pos().y();
+                po.ry() = note2->pos().y() + ec->staffYDelta(note2->vStaffIdx());
             } else if (item->up()) {
                 po.ry() = item->endCR()->ldata()->bbox().top();
             } else {
@@ -855,14 +859,16 @@ void SlurTieLayout::slurPos(Slur* item, SlurTiePos* sp, LayoutContext& ctx)
                         }
                         Note* n2 = ec->up() ? ec->upNote() : ec->downNote();
 
-                        double yd = n2->pos().y() - (n1 ? n1->pos().y() : item->startCR()->pos().y());
+                        double n1y = n1 ? n1->pos().y() + sc->staffYDelta(n1->vStaffIdx()) : item->startCR()->pos().y();
+                        double n2y = n2->pos().y() + ec->staffYDelta(n2->vStaffIdx());
+                        double yd = n2y - n1y;
                         yd *= .5;
 
                         double mh = stem2 ? stem2->height() : 0.0;
                         if (item->up() && yd > 0.0) {
-                            po.ry() = std::max(po.y() - yd, ec->downNote()->pos().y() - mh - _spatium);
+                            po.ry() = std::max(po.y() - yd, ec->downNote()->pos().y() + ec->staffYDelta(ec->downNote()->vStaffIdx()) - mh - _spatium);
                         } else if (!item->up() && yd < 0.0) {
-                            po.ry() = std::min(po.y() - yd, ec->upNote()->pos().y() + mh + _spatium);
+                            po.ry() = std::min(po.y() - yd, ec->upNote()->pos().y() + ec->staffYDelta(ec->upNote()->vStaffIdx()) + mh + _spatium);
                         }
 
                         // account for articulations

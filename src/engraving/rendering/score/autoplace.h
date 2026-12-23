@@ -29,7 +29,8 @@ namespace mu::engraving::rendering::score {
 class Autoplace
 {
 public:
-    static void autoplaceSegmentElement(const EngravingItem* item, EngravingItem::LayoutData* ldata, bool above, bool add);
+    static void autoplaceSegmentElement(const EngravingItem* item, EngravingItem::LayoutData* ldata, bool above, bool add,
+                                        staff_idx_t targetStaffIdx = muse::nidx, double staffYDelta = 0.0);
     static void autoplaceMeasureElement(const EngravingItem* item, EngravingItem::LayoutData* ldata, bool above, bool add);
     static void autoplaceSegmentElement(const EngravingItem* item, EngravingItem::LayoutData* ldata, bool add = true)
     {
@@ -53,7 +54,8 @@ private:
     static CollisionStrategy resolveCollisionStrategy(const EngravingItem* item);
 
     static void doAutoplaceElement(const EngravingItem* item, EngravingItem::LayoutData* ldata, const System* system, bool above, bool add,
-                                   double minSkylineHorizontalClearance, double spatium);
+                                   double minSkylineHorizontalClearance, double spatium,
+                                   staff_idx_t targetStaffIdx = muse::nidx, double staffYDelta = 0.0);
 
     static double distanceToMoveItem(const EngravingItem* item, const SkylineLine& staffSkyline, const Shape& shape, bool above,
                                      double minSkylineHorizontalClearance, double minDistance);

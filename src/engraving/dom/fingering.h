@@ -47,6 +47,7 @@ public:
     void setOwnershipParent(DummyParentOr<Note> parent) { EngravingItem::setOwnershipParent(parent); }
 
     Note* note() const { return toNote(ownershipParent()); }
+    staff_idx_t vStaffIdx() const override;
     ElementType layoutType() const;
     PlacementV calculateDefaultPlacement() const;
 
