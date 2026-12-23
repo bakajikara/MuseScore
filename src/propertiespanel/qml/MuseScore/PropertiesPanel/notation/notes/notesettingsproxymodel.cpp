@@ -34,6 +34,7 @@ static const QMap<mu::engraving::ElementType, PropertiesPanelModelType> NOTE_PAR
     { mu::engraving::ElementType::CHORD, PropertiesPanelModelType::TYPE_CHORD },
     { mu::engraving::ElementType::STEM, PropertiesPanelModelType::TYPE_STEM },
     { mu::engraving::ElementType::BEAM, PropertiesPanelModelType::TYPE_BEAM },
+    { mu::engraving::ElementType::BEAM_SEGMENT, PropertiesPanelModelType::TYPE_BEAM },
     { mu::engraving::ElementType::HOOK, PropertiesPanelModelType::TYPE_HOOK },
 };
 

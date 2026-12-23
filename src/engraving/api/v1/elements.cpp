@@ -160,6 +160,9 @@ bool EngravingItem::up() const
         return toGuitarBendSegment(element())->guitarBend()->ldata()->up();
     } else if (element()->isBeam()) {
         return toBeam(element())->up();
+    } else if (element()->isBeamSegment()) {
+        const mu::engraving::Beam* beam = toBeamSegment(element())->beam();
+        return beam ? beam->up() : false;
     } else if (element()->isTuplet()) {
         return toTuplet(element())->isUp();
     } else if (element()->type() == mu::engraving::ElementType::TREMOLO_TWOCHORD) {

@@ -100,6 +100,7 @@ QString EditStyleUtils::pageCodeForElement(const EngravingItem* element)
         return "repeats";
 
     case ElementType::BEAM:
+    case ElementType::BEAM_SEGMENT:
         return "beams";
 
     case ElementType::TUPLET:

@@ -2734,9 +2734,27 @@ static void onFocusedItemChanged(EngravingItem* item)
 //   deselect
 //---------------------------------------------------------
 
+static void refreshSiblingBeamSegments(Score* score, const EngravingItem* e)
+{
+    if (!e || !e->isBeamSegment()) {
+        return;
+    }
+    const Beam* beam = toBeamSegment(e)->beam();
+    if (!beam) {
+        return;
+    }
+    for (size_t i = 0; i < beam->activeBeamSegmentCount() && i < beam->beamSegments().size(); ++i) {
+        const BeamSegment* seg = beam->beamSegments()[i];
+        if (seg && seg != e) {
+            score->addRefresh(seg->pageBoundingRect());
+        }
+    }
+}
+
 void Score::deselect(EngravingItem* el)
 {
     addRefresh(el->pageBoundingRect());
+    refreshSiblingBeamSegments(this, el);
     m_selection.remove(el);
     setSelectionChanged(true);
     m_selection.update();
@@ -2804,6 +2822,7 @@ void Score::selectSingle(EngravingItem* e, staff_idx_t staffIdx)
             return;
         }
         addRefresh(e->pageBoundingRect());
+        refreshSiblingBeamSegments(this, e);
         m_selection.add(e);
         m_is.setTrack(e->track());
         selState = SelState::LIST;
@@ -2860,6 +2879,7 @@ void Score::selectAdd(EngravingItem* e)
         }
     } else if (!muse::contains(m_selection.elements(), e)) {
         addRefresh(e->pageBoundingRect());
+        refreshSiblingBeamSegments(this, e);
         selState = SelState::LIST;
         m_selection.add(e);
     }

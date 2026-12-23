@@ -1635,6 +1635,14 @@ void Score::deleteItem(EngravingItem* el)
         undoRemoveHopoText(toHammerOnPullOffText(el));
         break;
 
+    case ElementType::BEAM_SEGMENT:
+        if (Beam* beam = toBeamSegment(el)->beam()) {
+            if (!beam->generated()) {
+                undoRemoveElement(beam);
+            }
+        }
+        break;
+
     case ElementType::STEM_SLASH:                   // cannot delete this elements
     case ElementType::HOOK:
     case ElementType::GUITAR_BEND_TEXT:

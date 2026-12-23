@@ -236,10 +236,11 @@ void BeamSettingsModel::updateIsCrossStaffMoveAvailable()
 {
     bool available = true;
     for (EngravingItem* item : m_elementList) {
-        if (!item->isBeam()) {
+        if (!item->isBeamSegment()) {
             continue;
         }
-        if (!toBeam(item)->cross()) {
+        const Beam* beam = toBeamSegment(item)->beam();
+        if (!beam || !beam->cross()) {
             available = false;
             break;
         }

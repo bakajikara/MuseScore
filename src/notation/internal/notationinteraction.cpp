@@ -42,6 +42,7 @@
 #include "engraving/dom/anchors.h"
 #include "engraving/dom/articulation.h"
 #include "engraving/dom/barline.h"
+#include "engraving/dom/beam.h"
 #include "engraving/dom/boxline.h"
 #include "engraving/dom/box.h"
 #include "engraving/dom/bracket.h"
@@ -155,7 +156,7 @@ static double nudgeDistance(const EngravingItem* item, bool quickly, double rast
     const double spatium = item->spatium();
 
     double distance = 0.0;
-    if (item->isBeam()) {
+    if (item->isBeamSegment()) {
         distance = quickly ? spatium : spatium * 0.25;
     } else {
         distance = spatium * (quickly ? mu::engraving::MScore::nudgeStep10 : mu::engraving::MScore::nudgeStep);
@@ -1299,7 +1300,15 @@ bool NotationInteraction::isOutgoingDragElementAllowed(const EngravingItem* elem
 std::optional<OutgoingDrag> NotationInteraction::outgoingDragElement(const EngravingItem* element) const
 {
     OutgoingDrag drag;
-    const ByteArray data = element->isSpannerSegment() ? toSpannerSegment(element)->spanner()->mimeData() : element->mimeData();
+    ByteArray data;
+    if (element->isSpannerSegment()) {
+        data = toSpannerSegment(element)->spanner()->mimeData();
+    } else if (element->isBeamSegment()) {
+        const Beam* beam = toBeamSegment(element)->beam();
+        data = beam ? beam->mimeData() : element->mimeData();
+    } else {
+        data = element->mimeData();
+    }
     auto mimeData = std::make_shared<MimeData>();
     mimeData->setData(mu::engraving::mimeSymbolFormat, data);
     drag.mimeData = mimeData;
@@ -3372,7 +3381,7 @@ void NotationInteraction::resetAnchorLines()
 
 double NotationInteraction::gridRaster(const EngravingItem* item, muse::Orientation orientation) const
 {
-    if (item->isBeam()) {
+    if (item->isBeamSegment()) {
         // Always adjust by .25sp
         return 4.0;
     }

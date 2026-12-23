@@ -547,6 +547,15 @@ void Selection::clear()
             for (auto s : sp->spannerSegments()) {
                 e->score()->addRefresh(changeSelection(s, false));
             }
+        } else if (e->isBeamSegment()) {
+            if (Beam* b = toBeamSegment(e)->beam()) {
+                for (size_t i = 0; i < b->activeBeamSegmentCount() && i < b->beamSegments().size(); ++i) {
+                    BeamSegment* seg = b->beamSegments()[i];
+                    if (seg && seg != e) {
+                        e->score()->addRefresh(changeSelection(seg, false));
+                    }
+                }
+            }
         }
     }
     m_el.clear();
@@ -707,8 +716,20 @@ void Selection::appendChordRest(ChordRest* cr)
     if (totalAppendedNotes < totalNotesInChord) {
         return;
     }
-    if (chord->beam() && !muse::contains(m_el, static_cast<EngravingItem*>(chord->beam()))) {
-        m_el.push_back(chord->beam());
+    if (Beam* beam = chord->beam()) {
+        const System* sys = chord->measure() ? chord->measure()->system() : nullptr;
+        if (BeamSegment* beamSeg = beam->beamSegmentForSystem(sys)) {
+            if (!muse::contains(m_el, static_cast<EngravingItem*>(beamSeg))) {
+                m_el.push_back(beamSeg);
+            }
+        } else {
+            for (size_t i = 0; i < beam->activeBeamSegmentCount() && i < beam->beamSegments().size(); ++i) {
+                BeamSegment* beamSeg = beam->beamSegments()[i];
+                if (beamSeg && !muse::contains(m_el, static_cast<EngravingItem*>(beamSeg))) {
+                    m_el.push_back(beamSeg);
+                }
+            }
+        }
     }
     if (chord->stem()) {
         m_el.push_back(chord->stem());

@@ -389,7 +389,7 @@ void AppearanceSettingsModel::updateIsVerticalOffsetAvailable()
 {
     bool isAvailable = true;
     for (EngravingItem* item : m_elementList) {
-        if (item->isBeam()) {
+        if (item->isBeamSegment()) {
             isAvailable = false;
             break;
         }
