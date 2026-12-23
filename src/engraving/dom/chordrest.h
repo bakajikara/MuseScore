@@ -194,6 +194,8 @@ public:
 
     bool isBelowCrossBeam(const BeamBase* beamBase) const;
 
+    void triggerLayout() const override;
+
     bool hasFollowingJumpItem() const;
     bool hasPrecedingJumpItem() const;
 

@@ -5068,6 +5068,26 @@ void Score::doLayoutRange(const Fraction& st, const Fraction& et)
         end = std::max(et, spanner->tick2());
     }
 
+    if (end >= Fraction(0, 1)) {
+        Measure* m = tick2measure(start);
+        if (!m) {
+            m = firstMeasure();
+        }
+        for (; m && m->tick() <= end; m = m->nextMeasure()) {
+            for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                for (EngravingItem* e : s->elist()) {
+                    if (!e || !e->isChordRest()) {
+                        continue;
+                    }
+                    if (const Beam* beam = toChordRest(e)->beam(); beam && !beam->elements().empty()) {
+                        start = std::min(start, beam->elements().front()->tick());
+                        end = std::max(end, beam->elements().back()->tick());
+                    }
+                }
+            }
+        }
+    }
+
     m_engravingFont = engravingFonts()->fontByName(style().value(Sid::musicalSymbolFont).value<String>().toStdString());
     m_layoutOptions.noteHeadWidth = m_engravingFont->width(resolveSym(SymId::noteheadBlack), style().spatium() / style().defaultSpatium());
 

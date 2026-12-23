@@ -1366,4 +1366,15 @@ void ChordRest::setJianpuDurationLineCount(size_t count)
         m_jianpuDurationLines.pop_back();
     }
 }
+
+void ChordRest::triggerLayout() const
+{
+    EngravingItem::triggerLayout();
+    if (m_beam && !m_beam->elements().empty()
+        && (m_beam->isCrossSystem()
+            || m_beam->elements().front()->measure() != measure()
+            || m_beam->elements().back()->measure() != measure())) {
+        m_beam->triggerLayout();
+    }
+}
 }

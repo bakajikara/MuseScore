@@ -547,8 +547,8 @@ void Beam::reset()
 void Beam::triggerLayout() const
 {
     if (!m_elements.empty()) {
-        m_elements.front()->triggerLayout();
-        m_elements.back()->triggerLayout();
+        m_elements.front()->EngravingItem::triggerLayout();
+        m_elements.back()->EngravingItem::triggerLayout();
     }
 }
 

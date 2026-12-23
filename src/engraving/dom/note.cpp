@@ -4284,4 +4284,17 @@ void Note::setJianpuOctaveDotCount(size_t count)
         m_jianpuOctaveDots.pop_back();
     }
 }
+
+void Note::triggerLayout() const
+{
+    EngravingItem::triggerLayout();
+    if (const Chord* c = chord()) {
+        if (const Beam* b = c->beam(); b && !b->elements().empty()
+            && (b->isCrossSystem()
+                || b->elements().front()->measure() != c->measure()
+                || b->elements().back()->measure() != c->measure())) {
+            b->triggerLayout();
+        }
+    }
+}
 }

@@ -1526,6 +1526,17 @@ void BeamLayout::layoutSystem(System* system, LayoutContext& ctx, bool crossStaf
                 }
             }
         }
+
+        // Keep skylines of previously laid-out systems updated when a cross-system beam finalizes on a later system
+        if (beam->isCrossSystem() && !beam->cross()) {
+            for (size_t i = 0; i < beam->activeBeamSegmentCount() && i < beam->beamSegments().size(); ++i) {
+                BeamSegment* seg = beam->beamSegments()[i];
+                System* segSys = seg->system();
+                if (segSys && segSys != system && seg->staffIdx() < segSys->staves().size()) {
+                    seg->addSkyline(segSys->staff(seg->staffIdx())->skyline());
+                }
+            }
+        }
     }
 }
 

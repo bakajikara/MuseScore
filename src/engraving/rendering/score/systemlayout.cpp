@@ -367,7 +367,10 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
         // but we need to continue layout until we reach a system whose last measure is the same as previous layout
         MeasureBase* curMB = ctx.mutState().curMeasure();
         Measure* m = curMB && curMB->isMeasure() ? toMeasure(curMB) : nullptr;
-        bool curMeasureMayHaveJoinedBeams = m && BeamLayout::measureMayHaveBeamsJoinedIntoNext(m);
+        MeasureBase* prevMB = ctx.mutState().prevMeasure();
+        Measure* pm = prevMB && prevMB->isMeasure() ? toMeasure(prevMB) : nullptr;
+        bool curMeasureMayHaveJoinedBeams = (m && BeamLayout::measureMayHaveBeamsJoinedIntoNext(m))
+                                            || (pm && BeamLayout::measureMayHaveBeamsJoinedIntoNext(pm));
         if (ctx.state().prevMeasure() == ctx.state().systemOldMeasure() && !curMeasureMayHaveJoinedBeams) {
             // If current measure has possible beams joining to the next, we need to continue layout. This needs a better solution in future. [M.S.]
             // this system ends in the same place as the previous layout
