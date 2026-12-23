@@ -142,7 +142,7 @@ muse::Ret EditTie::cmdAddTie(Score* score, bool addToChord)
 
         ChordRest* cr = nullptr;
         Chord* c = note->chord();
-        int staffMove = c->staffMove();
+        int staffMove = note->staffMove();
 
         // set cursor at position after note
         if (c->isGraceBefore()) {
@@ -198,9 +198,13 @@ muse::Ret EditTie::cmdAddTie(Score* score, bool addToChord)
         // if no note to re-use, create one
         NoteVal nval(note->noteVal());
         if (!n) {
-            n = NoteInput::addPitch(tx, score, nval, addFlag);
-            if (staffMove != 0) {
-                score->undo(new ChangeChordStaffMove(n->chord(), staffMove));
+            n = NoteInput::addPitch(tx, score, nval, addFlag, nullptr, staffMove);
+            if (n && staffMove != 0) {
+                for (Note* tiedNote : n->tiedNotes()) {
+                    if (tiedNote->staffMove() != staffMove) {
+                        score->undo(new ChangeNoteStaffMove(tiedNote, staffMove));
+                    }
+                }
             }
         } else {
             score->select(n);
@@ -225,12 +229,10 @@ muse::Ret EditTie::cmdAddTie(Score* score, bool addToChord)
                 } else {
                     note = nnote;
                     is.setLastSegment(is.segment());
-                    nnote = NoteInput::addPitch(tx, score, nval, true);
-                }
-            }
-            if (staffMove != 0) {
-                for (Note* tiedNote : n->tiedNotes()) {
-                    score->undo(new ChangeChordStaffMove(tiedNote->chord(), staffMove));
+                    nnote = NoteInput::addPitch(tx, score, nval, true, nullptr, staffMove);
+                    if (nnote && staffMove != 0 && nnote->staffMove() != staffMove) {
+                        score->undo(new ChangeNoteStaffMove(nnote, staffMove));
+                    }
                 }
             }
         }

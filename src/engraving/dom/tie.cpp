@@ -481,10 +481,14 @@ bool Tie::hasTiedSecondInside() const
     }
 
     const Chord* chord = note->chord();
+    const staff_idx_t noteStaff = note->vStaffIdx();
     const int line = note->line();
     const int secondInsideLine = up() ? line + 1 : line - 1;
 
     for (const Note* otherNote : chord->notes()) {
+        if (otherNote->vStaffIdx() != noteStaff) {
+            continue;
+        }
         if (otherNote->line() == secondInsideLine && otherNote->tieFor() && otherNote->tieFor()->up() == up()) {
             return true;
         }
@@ -497,12 +501,10 @@ bool Tie::isCrossStaff() const
 {
     const Note* startN = startNote();
     const Note* endN = endNote();
-    const Chord* startChord = startN ? startN->chord() : nullptr;
-    const Chord* endChord = endN ? endN->chord() : nullptr;
     const staff_idx_t staff = staffIdx();
 
-    return (startChord && (startChord->staffMove() != 0 || startChord->vStaffIdx() != staff))
-           || (endChord && (endChord->staffMove() != 0 || endChord->vStaffIdx() != staff));
+    return (startN && (startN->staffMove() != 0 || startN->vStaffIdx() != staff))
+           || (endN && (endN->staffMove() != 0 || endN->vStaffIdx() != staff));
 }
 
 void Tie::changeTieType(Tie* oldTie, Note* endNote)

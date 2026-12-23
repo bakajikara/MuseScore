@@ -582,7 +582,7 @@ Note* searchTieNote(const Note* note, const Segment* nextSegment, const bool dis
             continue;
         }
         Chord* c = toChord(e);
-        if (c->vStaffIdx() != chord->vStaffIdx()) {
+        if (!c->hasNotesOnStaff(note->vStaffIdx())) {
             // this check is needed as we are iterating over all staves to capture cross-staff chords
             continue;
         }
@@ -591,13 +591,13 @@ Note* searchTieNote(const Note* note, const Segment* nextSegment, const bool dis
         if (!gnb.empty()) {
             Chord* gc = gnb.front();
             Note* gn2 = gc->findNote(note->pitch());
-            if (gn2) {
+            if (gn2 && gn2->vStaffIdx() == note->vStaffIdx()) {
                 return gn2;
             }
         }
         int idx2 = 0;
         for (Note* n : c->notes()) {
-            if (n->pitch() == note->pitch()) {
+            if (n->pitch() == note->pitch() && n->vStaffIdx() == note->vStaffIdx()) {
                 if (idx1 == idx2) {
                     if (!note2 || c->track() == chord->track()) {
                         note2 = n;

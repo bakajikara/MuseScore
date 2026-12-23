@@ -1716,8 +1716,10 @@ TieSegment* SlurTieLayout::layoutTieBack(Tie* item, System* system, LayoutContex
     segment->moveToSystem(system);
     segment->resetAdjustmentOffset();
 
-    if (chord) {
-        segment->setStaffMove(static_cast<int>(chord->vStaffIdx() - segment->staffIdx()));
+    if (const Note* endNote = item->endNote()) {
+        segment->setStaffMove(static_cast<int>(endNote->vStaffIdx()) - static_cast<int>(segment->staffIdx()));
+    } else if (chord) {
+        segment->setStaffMove(static_cast<int>(chord->vStaffIdx()) - static_cast<int>(segment->staffIdx()));
     }
 
     adjustY(segment);
@@ -2177,7 +2179,7 @@ void SlurTieLayout::layoutLaissezVibChord(Chord* chord, LayoutContext& ctx)
         }
 
         double yOrigin = sPos.system1->staff(chord->staffIdx())->y();
-        double yMoved = sPos.system1->staff(chord->vStaffIdx())->y();
+        double yMoved = sPos.system1->staff(note->vStaffIdx())->y();
         double yDiff = yMoved - yOrigin;
 
         const PointF chordPos = chord->pos() + chord->segment()->pos() + chord->measure()->pos() + PointF(0.0, yDiff);
@@ -2190,15 +2192,17 @@ void SlurTieLayout::layoutLaissezVibChord(Chord* chord, LayoutContext& ctx)
 
 void SlurTieLayout::correctForCrossStaff(Tie* tie, SlurTiePos& sPos, SpannerSegmentType type)
 {
-    Chord* startChord = tie->startNote() ? tie->startNote()->chord() : nullptr;
-    Chord* endChord = tie->endNote() ? tie->endNote()->chord() : nullptr;
+    Note* startNote = tie->startNote();
+    Note* endNote = tie->endNote();
 
-    if (!startChord) {
+    if (!startNote) {
         return;
     }
 
-    bool startStaffDiff = startChord->vStaffIdx() != tie->staffIdx();
-    bool endStaffDiff = endChord ? endChord->vStaffIdx() != tie->staffIdx() : false;
+    const staff_idx_t startStaff = startNote->vStaffIdx();
+    const staff_idx_t endStaff = endNote ? endNote->vStaffIdx() : tie->staffIdx();
+    bool startStaffDiff = startStaff != tie->staffIdx();
+    bool endStaffDiff = endNote ? endStaff != tie->staffIdx() : false;
     double curY1 = sPos.p1.y();
     double curY2 = sPos.p2.y();
 
@@ -2206,7 +2210,7 @@ void SlurTieLayout::correctForCrossStaff(Tie* tie, SlurTiePos& sPos, SpannerSegm
         // Cross-system start tie
         if (startStaffDiff && sPos.system1) {
             double yOrigin = sPos.system1->staff(tie->staffIdx())->y();
-            double yMoved = sPos.system1->staff(startChord->vStaffIdx())->y();
+            double yMoved = sPos.system1->staff(startStaff)->y();
             double yDiff = yMoved - yOrigin;
             sPos.p1.setY(curY1 + yDiff);
             sPos.p2.setY(curY2 + yDiff);
@@ -2215,7 +2219,7 @@ void SlurTieLayout::correctForCrossStaff(Tie* tie, SlurTiePos& sPos, SpannerSegm
         // Same system single tie
         if (startStaffDiff && sPos.system1) {
             double yOrigin = sPos.system1->staff(tie->staffIdx())->y();
-            double yMoved = sPos.system1->staff(startChord->vStaffIdx())->y();
+            double yMoved = sPos.system1->staff(startStaff)->y();
             double yDiff = yMoved - yOrigin;
             sPos.p1.setY(curY1 + yDiff);
             if (tie->isLaissezVib()) {
@@ -2223,12 +2227,12 @@ void SlurTieLayout::correctForCrossStaff(Tie* tie, SlurTiePos& sPos, SpannerSegm
                 return;
             }
         }
-        if (!endChord) {
+        if (!endNote) {
             return;
         }
         if (endStaffDiff && sPos.system2) {
             double yOrigin = sPos.system2->staff(tie->staffIdx())->y();
-            double yMoved = sPos.system2->staff(endChord->vStaffIdx())->y();
+            double yMoved = sPos.system2->staff(endStaff)->y();
             double yDiff = yMoved - yOrigin;
             sPos.p2.setY(curY2 + yDiff);
         }
@@ -2249,6 +2253,51 @@ void SlurTieLayout::forceHorizontal(Tie* tie, SlurTiePos& sPos)
         sPos.p1.setY(outerY);
         sPos.p2.setY(outerY);
     }
+}
+
+static double tieYDiffForStaff(const TieSegment* tieSegment, staff_idx_t targetStaff)
+{
+    const System* system = tieSegment ? tieSegment->system() : nullptr;
+    if (!system || targetStaff >= system->staves().size()) {
+        return 0.0;
+    }
+    const staff_idx_t segStaff = tieSegment->isEndType() ? tieSegment->vStaffIdx() : tieSegment->tie()->staffIdx();
+    if (targetStaff == segStaff || segStaff >= system->staves().size()) {
+        return 0.0;
+    }
+    return system->staff(targetStaff)->y() - system->staff(segStaff)->y();
+}
+
+static bool isOuterTieOnStaff(const Tie* tie, Grip startOrEnd)
+{
+    if (!tie || tie->isInside()) {
+        return false;
+    }
+
+    const Note* note = startOrEnd == Grip::START ? tie->startNote() : tie->endNote();
+    if (!note) {
+        return false;
+    }
+
+    const Chord* chord = note->chord();
+    if (!chord->hasCrossStaffNotes()) {
+        return tie->isOuterTieOfChord(startOrEnd);
+    }
+
+    // Check outermost note on this staff so staff-local dot, accidental, and ledger-line rules
+    // ignore notes separated on another staff.
+    const staff_idx_t noteStaff = note->vStaffIdx();
+    const Note* outerNote = nullptr;
+    for (const Note* n : chord->notes()) {
+        if (n->vStaffIdx() != noteStaff) {
+            continue;
+        }
+        outerNote = n;
+        if (!tie->up()) {
+            break;
+        }
+    }
+    return note == outerNote;
 }
 
 void SlurTieLayout::adjustX(TieSegment* tieSegment, SlurTiePos& sPos, Grip startOrEnd)
@@ -2274,20 +2323,24 @@ void SlurTieLayout::adjustX(TieSegment* tieSegment, SlurTiePos& sPos, Grip start
                          || ((otherChord && otherChord->isGrace()) && chord->segment() == otherChord->segment());
 
     PointF systemPos = chordSeg->pos() + chord->measure()->pos() + (isGrace ? chord->pos() : PointF());
-    if (chord->vStaffIdx() != tieSegment->vStaffIdx()) {
-        System* system = tieSegment->system();
-        double yDiff = system->staff(chord->vStaffIdx())->y() - system->staff(tie->staffIdx())->y();
+    const staff_idx_t noteStaff = note->vStaffIdx();
+    const double yDiff = tieYDiffForStaff(tieSegment, noteStaff);
+    if (!muse::RealIsNull(yDiff)) {
         systemPos += PointF(0.0, yDiff);
     }
 
     const bool isOuterTieOfChord = tie->isOuterTieOfChord(startOrEnd);
+    const bool isOuterOnStaff = isOuterTieOnStaff(tie, startOrEnd);
 
     TieDotsPlacement dotsPlacement = tie->style().styleV(Sid::tieDotsPlacement).value<TieDotsPlacement>();
-    bool clearAllDots = start && dotsPlacement == TieDotsPlacement::AFTER_DOTS && !isOuterTieOfChord
+    bool clearAllDots = start && dotsPlacement == TieDotsPlacement::AFTER_DOTS && !isOuterOnStaff
                         && chord->dots() > 0 && !ChordLayout::chordHasDotsAllInvisible(chord);
     if (clearAllDots) {
         double dotsOuterEdge = -DBL_MAX;
         for (const Note* n : chord->notes()) {
+            if (n->vStaffIdx() != noteStaff) {
+                continue;
+            }
             for (const NoteDot* dot : n->dots()) {
                 dotsOuterEdge = std::max(dotsOuterEdge, dot->x() + dot->width() + n->x());
             }
@@ -2299,7 +2352,7 @@ void SlurTieLayout::adjustX(TieSegment* tieSegment, SlurTiePos& sPos, Grip start
         return;
     }
 
-    if (isOuterTieOfChord) {
+    if (isOuterOnStaff) {
         Tie* otherTie = start ? note->tieBack() : note->tieFor();
         bool avoidOtherTie = otherTie && otherTie->up() == tie->up() && !otherTie->isInside();
         if (avoidOtherTie) {
@@ -2315,14 +2368,41 @@ void SlurTieLayout::adjustX(TieSegment* tieSegment, SlurTiePos& sPos, Grip start
         return;
     }
 
-    Shape shape = isGrace ? chord->shape().translate(systemPos) : chordSeg->staffShape(chord->vStaffIdx()).translated(systemPos);
-    bool ignoreDot = start && (isOuterTieOfChord || dotsPlacement == TieDotsPlacement::BEFORE_DOTS);
+    Shape shape;
+    if (isGrace) {
+        shape = chord->hasCrossStaffNotes()
+                ? ChordLayout::shapeForStaff(chord, noteStaff).translated(systemPos)
+                : chord->shape().translate(systemPos);
+    } else {
+        shape = chordSeg->staffShape(noteStaff).translated(systemPos);
+    }
+    if (chord->hasCrossStaffNotes() && chord->stem() && chord->stem()->visible() && chord->stem()->ldata()->isSetShape()) {
+        const Stem* stem = chord->stem();
+        const RectF stemLocal = stem->shape().bbox().translated(stem->pos() + chord->pos());
+        const PointF segBase = chordSeg->pos() + chord->measure()->pos();
+        if (stem->ldata()->crossStaffLaidOut) {
+            const double chordYDiff = tieYDiffForStaff(tieSegment, chord->vStaffIdx());
+            shape.add(stemLocal.translated(segBase + PointF(0.0, chordYDiff)), stem);
+        } else {
+            const bool hasStemOnTieSide = tie->up()
+                                          ? (chord->up() || note != chord->upNote())
+                                          : (!chord->up() || note != chord->downNote());
+            if (hasStemOnTieSide) {
+                const double stemLeft = stemLocal.left() + segBase.x();
+                const double noteY = note->pos().y() + systemPos.y();
+                const double minY = tie->up() ? std::min(tiePoint.y() - 0.5 * spatium, noteY) : noteY;
+                const double maxY = tie->up() ? noteY : std::max(tiePoint.y() + 0.5 * spatium, noteY);
+                shape.add(RectF(stemLeft, minY, stemLocal.width(), maxY - minY), stem);
+            }
+        }
+    }
+    bool ignoreDot = start && (isOuterOnStaff || dotsPlacement == TieDotsPlacement::BEFORE_DOTS);
     bool ignoreLvSeg = tieSegment->isLaissezVibSegment();
     bool ignoreArpeggio = note == chord->downNote() && !tie->up();
     bool ignoreParen = tieSegment->isLaissezVibSegment() && start;
     auto ignoreAccidental = [&](const Accidental* acc) {
         bool accIsInwardOfTie = tie->up() ? acc->line() >= note->line() : acc->line() <= note->line();
-        return !start && isOuterTieOfChord && accIsInwardOfTie;
+        return !start && isOuterOnStaff && accIsInwardOfTie;
     };
 
     static const std::set<ElementType> IGNORED_TYPES = {
@@ -2368,7 +2448,24 @@ void SlurTieLayout::adjustXforLedgerLines(TieSegment* tieSegment, bool start, Ch
         return;
     }
 
-    bool isOuterNote = note == chord->upNote() || note == chord->downNote();
+    const staff_idx_t noteStaffIdx = note->vStaffIdx();
+    bool isOuterNote = false;
+    if (!chord->hasCrossStaffNotes()) {
+        isOuterNote = note == chord->upNote() || note == chord->downNote();
+    } else {
+        const Note* staffDownNote = nullptr;
+        const Note* staffUpNote = nullptr;
+        for (const Note* n : chord->notes()) {
+            if (n->vStaffIdx() != noteStaffIdx) {
+                continue;
+            }
+            if (!staffDownNote) {
+                staffDownNote = n;
+            }
+            staffUpNote = n;
+        }
+        isOuterNote = (note == staffDownNote || note == staffUpNote);
+    }
     if (isOuterNote) {
         return;
     }
@@ -2376,6 +2473,9 @@ void SlurTieLayout::adjustXforLedgerLines(TieSegment* tieSegment, bool start, Ch
     bool ledgersAbove = false;
     bool ledgersBelow = false;
     for (LedgerLine* ledger : chord->ledgerLines()) {
+        if (ledger->vStaffIdx() != noteStaffIdx) {
+            continue;
+        }
         if (ledger->y() < 0.0) {
             ledgersAbove = true;
         } else {
@@ -2388,8 +2488,10 @@ void SlurTieLayout::adjustXforLedgerLines(TieSegment* tieSegment, bool start, Ch
 
     int noteLine = note->line();
     bool isOddLine = noteLine % 2 != 0;
+    const Staff* noteStaff = note->score()->staff(noteStaffIdx);
+    const int staffLines = noteStaff ? noteStaff->lines(note->tick()) : note->staff()->lines(note->tick());
     bool isAboveStaff = noteLine <= 0;
-    bool isBelowStaff = noteLine >= 2 * (note->staff()->lines(note->tick()) - 1);
+    bool isBelowStaff = noteLine >= 2 * (staffLines - 1);
     bool isInsideStaff = !isAboveStaff && !isBelowStaff;
     if (isOddLine || isInsideStaff || (isAboveStaff && !ledgersAbove) || (isBelowStaff && !ledgersBelow)) {
         return;
@@ -2417,13 +2519,18 @@ void SlurTieLayout::adjustYforLedgerLines(TieSegment* tieSegment, SlurTiePos& sP
     if (chord->ledgerLines().empty()) {
         return;
     }
-    PointF chordSystemPos = chord->pos() + chord->segment()->pos() + chord->segment()->measure()->pos();
+    const staff_idx_t noteStaffIdx = note->vStaffIdx();
+    PointF chordSystemPos = chord->pos() + chord->segment()->pos() + chord->segment()->measure()->pos()
+                            + PointF(0.0, tieYDiffForStaff(tieSegment, noteStaffIdx));
     PointF& tiePoint = tieSegment->isSingleBeginType() ? sPos.p1 : sPos.p2;
     double spatium = tie->spatium();
     int upSign = tie->up() ? -1 : 1;
     double margin = 0.4 * spatium;
 
     for (LedgerLine* ledger : chord->ledgerLines()) {
+        if (ledger->vStaffIdx() != noteStaffIdx) {
+            continue;
+        }
         PointF ledgerPos = ledger->pos() + chordSystemPos;
         double yDiff = upSign * (ledgerPos.y() - tiePoint.y());
         bool collision = yDiff > 0 && yDiff < margin;
@@ -2438,7 +2545,9 @@ void SlurTieLayout::adjustYforLedgerLines(TieSegment* tieSegment, SlurTiePos& sP
 
 void SlurTieLayout::adjustY(TieSegment* tieSegment)
 {
-    Staff* staff = tieSegment->score() ? tieSegment->score()->staff(tieSegment->vStaffIdx()) : nullptr;
+    const Note* refNote = tieSegment->isEndType() ? tieSegment->tie()->endNote() : tieSegment->tie()->startNote();
+    const staff_idx_t targetStaff = refNote ? refNote->vStaffIdx() : tieSegment->vStaffIdx();
+    Staff* staff = tieSegment->score() ? tieSegment->score()->staff(targetStaff) : nullptr;
     if (!staff) {
         return;
     }
@@ -2455,16 +2564,17 @@ void SlurTieLayout::adjustY(TieSegment* tieSegment)
 
     bool up = tieSegment->tie()->up();
     int upSign = up ? -1 : 1;
+    const double yDiff = tieYDiffForStaff(tieSegment, targetStaff);
 
     const double staffLineDist = staff->lineDistance(tick) * spatium;
     const double staffLineThickness = tieSegment->style().styleAbsolute(Sid::staffLineWidth) * staff->staffMag(tick);
 
     // 1. Check for bad end point protrusion
 
-    const double endPointY = tieSegment->ups(Grip::START).p.y();
+    const double endPointY = tieSegment->ups(Grip::START).p.y() - yDiff;
     const int closestLineToEndpoints = up ? floor(endPointY / staffLineDist) : ceil(endPointY / staffLineDist);
     const bool isEndInsideStaff = closestLineToEndpoints >= 0 && closestLineToEndpoints < staff->lines(tick);
-    const bool isEndInsideLedgerLines = !isEndInsideStaff && !tieSegment->tie()->isOuterTieOfChord(Grip::START);
+    const bool isEndInsideLedgerLines = !isEndInsideStaff && !isOuterTieOnStaff(tieSegment->tie(), Grip::START);
 
     const double halfLineThicknessCorrection = 0.5 * staffLineThickness * upSign;
     const double protrusion = std::abs(endPointY - (closestLineToEndpoints * spatium - halfLineThicknessCorrection));
@@ -2473,10 +2583,11 @@ void SlurTieLayout::adjustY(TieSegment* tieSegment)
     bool badIntersection = protrusion < badIntersectionLimit && (isEndInsideStaff || isEndInsideLedgerLines);
     if (badIntersection) {
         double correctedY = closestLineToEndpoints * spatium + halfLineThicknessCorrection + badIntersectionLimit * upSign;
-        tieSegment->addAdjustmentOffset(PointF(0.0, correctedY - endPointY), Grip::START);
-        tieSegment->addAdjustmentOffset(PointF(0.0, correctedY - endPointY), Grip::END);
-        tieSegment->ups(Grip::START).p.setY(correctedY);
-        tieSegment->ups(Grip::END).p.setY(correctedY);
+        double deltaY = correctedY - endPointY;
+        tieSegment->addAdjustmentOffset(PointF(0.0, deltaY), Grip::START);
+        tieSegment->addAdjustmentOffset(PointF(0.0, deltaY), Grip::END);
+        tieSegment->ups(Grip::START).p.setY(tieSegment->ups(Grip::START).p.y() + deltaY);
+        tieSegment->ups(Grip::END).p.setY(tieSegment->ups(Grip::END).p.y() + deltaY);
         computeBezier(tieSegment);
     }
 
@@ -2486,7 +2597,7 @@ void SlurTieLayout::adjustY(TieSegment* tieSegment)
     double tieLength = tieSegmentBBox.width();
     double tieHeight = tieSegmentBBox.height();
     double midThickness = tieSegment->ldata()->midThickness() * 2;
-    double yOuterApogee = up ? tieSegmentBBox.top() : tieSegmentBBox.bottom();
+    double yOuterApogee = (up ? tieSegmentBBox.top() : tieSegmentBBox.bottom()) - yDiff;
     double yInnerApogee = yOuterApogee - midThickness * upSign;
     double yMidApogee = 0.5 * (yOuterApogee + yInnerApogee);
 
@@ -2513,9 +2624,9 @@ void SlurTieLayout::adjustY(TieSegment* tieSegment)
     if (isSmallTie) {
         Tie* tie2 = tieSegment->tie();
         bool isInside = tie2->isInside();
-        bool isOuterOfChord = tie2->isOuterTieOfChord(Grip::START) || tie2->isOuterTieOfChord(Grip::END);
+        bool isOuterOnStaff = isOuterTieOnStaff(tie2, Grip::START) || isOuterTieOnStaff(tie2, Grip::END);
         bool hasTiedSecondInside = tie2->hasTiedSecondInside();
-        if (!isInside && !isOuterOfChord && !hasTiedSecondInside && !hasEndPointAboveNote(tieSegment)) {
+        if (!isInside && !isOuterOnStaff && !hasTiedSecondInside && !hasEndPointAboveNote(tieSegment)) {
             double currentY = tieSegment->ups(Grip::START).p.y();
             double yCorrection = -upSign * (badArcIntersectionLimit - outwardMargin);
             tieSegment->addAdjustmentOffset(PointF(0.0, yCorrection), Grip::START);
@@ -2576,17 +2687,14 @@ void SlurTieLayout::resolveVerticalTieCollisions(const std::vector<TieSegment*>&
         return;
     }
 
-    std::list<TieSegment*> downwardTies;
-    std::list<TieSegment*> upwardTies;
+    std::map<staff_idx_t, std::vector<TieSegment*> > tiesByStaff;
     for (TieSegment* tieSegment : stackedTies) {
-        if (!tieSegment->tie()->up()) {
-            downwardTies.push_front(tieSegment);
-        } else {
-            upwardTies.push_back(tieSegment);
-        }
+        const Note* refNote = tieSegment->isEndType() ? tieSegment->tie()->endNote() : tieSegment->tie()->startNote();
+        const staff_idx_t targetStaff = refNote ? refNote->vStaffIdx() : tieSegment->vStaffIdx();
+        tiesByStaff[targetStaff].push_back(tieSegment);
     }
 
-    auto fixTieCollision = [](TieSegment* thisTie, TieSegment* nextTie) {
+    auto fixTieCollision = [](TieSegment* thisTie, TieSegment* nextTie, staff_idx_t targetStaff) {
         double spatium = thisTie->spatium();
         bool up = thisTie->tie()->up();
         int upSign = up ? -1 : 1;
@@ -2603,18 +2711,19 @@ void SlurTieLayout::resolveVerticalTieCollisions(const std::vector<TieSegment*>&
         if (!thisTie->score()) {
             return;
         }
-        Staff* staff = thisTie->score() ? thisTie->score()->staff(thisTie->vStaffIdx()) : nullptr;
+        Staff* staff = thisTie->score() ? thisTie->score()->staff(targetStaff) : nullptr;
         if (!staff) {
             return;
         }
 
         Fraction tick = thisTie->tick();
+        const double yDiff = tieYDiffForStaff(thisTie, targetStaff);
         double yMidPoint = 0.5 * (thisTieOuterY + nextTieInnerY);
         double halfLineDist = 0.5 * staff->lineDistance(tick) * spatium;
-        int midLine = round(yMidPoint / halfLineDist);
+        int midLine = round((yMidPoint - yDiff) / halfLineDist);
         bool insideStaff = midLine >= -1 && midLine <= 2 * (staff->lines(tick) - 1) + 1;
         if (insideStaff) {
-            yMidPoint = midLine * halfLineDist;
+            yMidPoint = midLine * halfLineDist + yDiff;
         }
 
         double thisTieYCorrection = yMidPoint - upSign * 0.5 * clearanceMargin - thisTieOuterY;
@@ -2632,19 +2741,35 @@ void SlurTieLayout::resolveVerticalTieCollisions(const std::vector<TieSegment*>&
         computeBezier(nextTie, PointF(0.0, -upSign * (nextShoulderOff + nextTieYCorrection)));
     };
 
-    if (upwardTies.size() >= 2) {
-        for (auto it = upwardTies.begin(); std::next(it, 1) != upwardTies.end(); ++it) {
-            TieSegment* thisTie = *it;
-            TieSegment* nextTie = *(std::next(it, 1));
-            fixTieCollision(thisTie, nextTie);
+    for (const auto& [targetStaff, staffTies] : tiesByStaff) {
+        if (staffTies.size() < 2) {
+            continue;
         }
-    }
 
-    if (downwardTies.size() >= 2) {
-        for (auto it = downwardTies.begin(); std::next(it, 1) != downwardTies.end(); ++it) {
-            TieSegment* thisTie = *it;
-            TieSegment* nextTie = *(std::next(it, 1));
-            fixTieCollision(thisTie, nextTie);
+        std::list<TieSegment*> downwardTies;
+        std::list<TieSegment*> upwardTies;
+        for (TieSegment* tieSegment : staffTies) {
+            if (!tieSegment->tie()->up()) {
+                downwardTies.push_front(tieSegment);
+            } else {
+                upwardTies.push_back(tieSegment);
+            }
+        }
+
+        if (upwardTies.size() >= 2) {
+            for (auto it = upwardTies.begin(); std::next(it, 1) != upwardTies.end(); ++it) {
+                TieSegment* thisTie = *it;
+                TieSegment* nextTie = *(std::next(it, 1));
+                fixTieCollision(thisTie, nextTie, targetStaff);
+            }
+        }
+
+        if (downwardTies.size() >= 2) {
+            for (auto it = downwardTies.begin(); std::next(it, 1) != downwardTies.end(); ++it) {
+                TieSegment* thisTie = *it;
+                TieSegment* nextTie = *(std::next(it, 1));
+                fixTieCollision(thisTie, nextTie, targetStaff);
+            }
         }
     }
 }
@@ -3113,16 +3238,30 @@ void SlurTieLayout::calculateDirection(Tie* item)
     const Measure* secondaryMeasure = secondaryChord ? secondaryChord->measure() : nullptr;
 
     if (item->slurDirection() == DirectionV::AUTO) {
-        std::vector<Note*> notes = primaryChord->notes();
+        const staff_idx_t primaryStaffIdx = primaryNote->vStaffIdx();
+        std::vector<Note*> notes;
+        if (primaryChord->hasCrossStaffNotes()) {
+            for (Note* note : primaryChord->notes()) {
+                if (note->vStaffIdx() == primaryStaffIdx) {
+                    notes.push_back(note);
+                }
+            }
+        } else {
+            notes = primaryChord->notes();
+        }
         size_t n = notes.size();
-        StaffType* st = item->staff()->staffType(primaryNote ? primaryNote->tick() : Fraction(0, 1));
+        const Staff* primaryStaff = item->score()->staff(primaryStaffIdx);
+        if (!primaryStaff) {
+            primaryStaff = item->staff();
+        }
+        const StaffType* st = primaryStaff->staffType(primaryNote ? primaryNote->tick() : Fraction(0, 1));
         bool simpleException = st && st->isSimpleTabStaff();
         // if there are multiple voices, the tie direction goes on stem side
-        if (item->staff()->isJianpuStaff(primaryNote ? primaryNote->tick() : Fraction(0, 1))) {
+        if (primaryStaff->isJianpuStaff(primaryNote ? primaryNote->tick() : Fraction(0, 1))) {
             item->setUp(true);
-        } else if (primaryMeasure->hasVoices(primaryChord->staffIdx(), primaryChord->tick(), primaryChord->actualTicks())) {
+        } else if (primaryMeasure->hasVoices(primaryStaffIdx, primaryChord->tick(), primaryChord->actualTicks())) {
             item->setUp(simpleException ? isUpVoice(primaryChord->voice()) : primaryChord->up());
-        } else if (tieHasBothNotes && secondaryMeasure->hasVoices(secondaryChord->staffIdx(), secondaryChord->tick(),
+        } else if (tieHasBothNotes && secondaryMeasure->hasVoices(secondaryNote->vStaffIdx(), secondaryChord->tick(),
                                                                   secondaryChord->actualTicks())) {
             item->setUp(simpleException ? isUpVoice(secondaryChord->voice()) : secondaryChord->up());
         } else if (n == 1) {
@@ -3237,8 +3376,25 @@ void SlurTieLayout::calculateIsInside(Tie* item)
         return;
     }
 
-    const bool startIsSingleNote = startChord ? startChord->notes().size() <= 1 : false;
-    const bool endIsSingleNote = endChord ? endChord->notes().size() <= 1 : false;
+    auto isSingleNoteOnStaff = [](const Chord* chord, const Note* note) {
+        if (!chord) {
+            return false;
+        }
+        if (!chord->hasCrossStaffNotes()) {
+            return chord->notes().size() <= 1;
+        }
+        size_t count = 0;
+        const staff_idx_t staffIdx = note->vStaffIdx();
+        for (const Note* n : chord->notes()) {
+            if (n->vStaffIdx() == staffIdx) {
+                ++count;
+            }
+        }
+        return count <= 1;
+    };
+
+    const bool startIsSingleNote = isSingleNoteOnStaff(startChord, startN);
+    const bool endIsSingleNote = isSingleNoteOnStaff(endChord, endN);
 
     const bool shouldPlaceInside = startChord && endChord ? startIsSingleNote && endIsSingleNote : startIsSingleNote || endIsSingleNote;
 
