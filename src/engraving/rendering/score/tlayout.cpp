@@ -5652,6 +5652,12 @@ void TLayout::layoutStemSlash(const StemSlash* item, StemSlash::LayoutData* ldat
     } else if (beam) {
         PointF p1 = beam->startAnchor();
         PointF p2 = beam->endAnchor();
+        if (c->measure()) {
+            if (const BeamSegment* sysSeg = beam->beamSegmentForSystem(c->measure()->system())) {
+                p1 = sysSeg->startAnchor();
+                p2 = sysSeg->endAnchor();
+            }
+        }
         double beamAngle = p2.x() > p1.x() ? atan((p2.y() - p1.y()) / (p2.x() - p1.x())) : 0;
         angle += up * beamAngle / 2;
         double length = 2 * item->spatium();

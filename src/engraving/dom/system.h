@@ -31,6 +31,7 @@
 #include "instrumentname.h"
 
 namespace mu::engraving {
+class BeamSegment;
 class Box;
 class Bracket;
 class InstrumentName;
@@ -171,6 +172,9 @@ public:
     std::list<SpannerSegment*>& spannerSegments() { return m_spannerSegments; }
     const std::list<SpannerSegment*>& spannerSegments() const { return m_spannerSegments; }
 
+    std::list<BeamSegment*>& beamSegments() { return m_beamSegments; }
+    const std::list<BeamSegment*>& beamSegments() const { return m_beamSegments; }
+
     SystemDivider* systemDividerLeft() const { return m_systemDividerLeft; }
     SystemDivider* systemDividerRight() const { return m_systemDividerRight; }
 
@@ -292,6 +296,7 @@ private:
     std::vector<SysStaff*> m_staves;
     std::vector<Bracket*> m_brackets;
     std::list<SpannerSegment*> m_spannerSegments;
+    std::list<BeamSegment*> m_beamSegments;
     std::vector<SystemLockIndicator*> m_systemLockIndicators;
     PageLockIndicator* m_pageLockIndicator = nullptr;
 

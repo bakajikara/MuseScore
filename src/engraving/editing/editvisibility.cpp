@@ -142,13 +142,17 @@ static void undoChangeNoteVisibility(Note* note, bool visible)
         ElementType::LEDGER_LINE, // temporary objects, impossible to change visibility
     };
 
+    std::unordered_set<Beam*> processedBeams;
     for (const Chord* chord : chords) {
         for (const EngravingObject* obj : chord->linkList()) {
             const Chord* linkedChord = toChord(obj);
             const bool chordHasVisibleNote_ = chordHasVisibleNote(linkedChord);
             // note visibility can differ between scores, so check this score's own beam
-            const Beam* linkedBeam = linkedChord->beam();
+            Beam* linkedBeam = linkedChord->beam();
             const bool beamHasVisibleNote_ = chordHasVisibleNote_ || (linkedBeam && beamHasVisibleNote(linkedBeam));
+            if (linkedBeam && processedBeams.insert(linkedBeam).second) {
+                linkedBeam->undoChangeProperty(Pid::VISIBLE, beamHasVisibleNote_);
+            }
             for (EngravingObject* child : linkedChord->getChildren()) {
                 const ElementType type = child->type();
 
@@ -157,7 +161,7 @@ static void undoChangeNoteVisibility(Note* note, bool visible)
                 }
 
                 if (beam) {
-                    if (type == ElementType::STEM || type == ElementType::BEAM) {
+                    if (type == ElementType::STEM) {
                         child->undoChangeProperty(Pid::VISIBLE, beamHasVisibleNote_);
                         continue;
                     }

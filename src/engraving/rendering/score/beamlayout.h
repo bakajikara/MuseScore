@@ -55,6 +55,7 @@ public:
     static bool measureMayHaveBeamsJoinedIntoNext(const Measure* measure);
     static void breakCrossMeasureBeams(Measure* measure, LayoutContext& ctx);
     static void layoutNonCrossBeams(ChordRest* cr, LayoutContext& ctx);
+    static void layoutSystem(System* system, LayoutContext& ctx, bool crossStaffOnly = false);
     static void verticalAdjustBeamedRests(Rest* rest, Beam* beam, LayoutContext& ctx);
     static void checkCrossPosAndStemConsistency(Beam* beam, LayoutContext& ctx);
 
@@ -65,12 +66,16 @@ public:
 private:
     static void beamGraceNotes(LayoutContext& ctx, Chord* mainNote, bool after);
 
-    static void layout2(Beam* item, const LayoutContext& ctx, const std::vector<ChordRest*>& chordRests, SpannerSegmentType, int frag);
+    static void layout2(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx, const std::vector<ChordRest*>& chordRests,
+                        SpannerSegmentType, int frag);
 
-    static void createBeamLineSegments(Beam* item, const LayoutContext& ctx, const std::vector<ChordRest*>& chordRests);
+    static void createBeamLineSegments(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx,
+                                       const std::vector<ChordRest*>& chordRests);
     static bool calcIsBeamletBefore(const Beam* item, Chord* chord, int i, int level, bool isAfter32Break, bool isAfter64Break);
-    static void createBeamLineSegment(Beam* item, ChordRest* startChord, ChordRest* endChord, int level, bool shortStems);
-    static void createBeamletLineSegment(Beam* item, const LayoutContext& ctx, ChordRest* chord, bool isBefore, int level);
+    static void createBeamLineSegment(Beam* item, BeamSegment* sysSeg, ChordRest* startChord, ChordRest* endChord, int level,
+                                      bool shortStems);
+    static void createBeamletLineSegment(Beam* item, BeamSegment* sysSeg, const LayoutContext& ctx, ChordRest* chord, bool isBefore,
+                                         int level);
 
     static bool computeUpForMovedCross(Beam* item);
 };

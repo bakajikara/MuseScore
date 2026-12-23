@@ -39,7 +39,6 @@ enum class EditDataType : signed char {
     ElementEditData,
     TextEditData,
     BarLineEditData,
-    BeamEditData,
     NoteEditData,
 };
 

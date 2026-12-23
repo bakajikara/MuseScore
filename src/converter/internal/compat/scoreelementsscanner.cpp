@@ -53,6 +53,7 @@ static bool itemAccepted(const EngravingItem* item)
         ElementType::STEM,
         ElementType::HOOK,
         ElementType::BEAM,
+        ElementType::BEAM_SEGMENT,
         ElementType::NOTEDOT,
         ElementType::TIE,
         ElementType::TIE_SEGMENT,

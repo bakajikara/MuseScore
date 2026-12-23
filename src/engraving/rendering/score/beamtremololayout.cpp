@@ -975,22 +975,38 @@ bool BeamTremoloLayout::calculateAnchorsCross(const BeamBase* item, BeamBase::La
         // Cross-staff beams may have segments both above and below the midline.
         // Compute the y-difference between the top and bottom segment and aim for centering in between.
         const Beam* beam = toBeam(item);
-        const std::vector<BeamLineSegment*>& beamLineSegments = beam->beamLineSegments();
         const Chord* limitingChordAbove = beam->ldata()->limitingChordAbove;
         const Chord* limitingChordBelow = beam->ldata()->limitingChordBelow;
-        if (!beamLineSegments.empty() && limitingChordAbove && limitingChordBelow) {
-            double yCenterSegment = 0.5 * (beamLineSegments.front()->line.y1() + beamLineSegments.front()->line.y2());
-
+        if (limitingChordAbove && limitingChordBelow && beam->activeBeamSegmentCount() > 0 && !beam->beamSegments().empty()) {
+            const BeamSegment* segAbove = limitingChordAbove->measure()
+                                          ? beam->beamSegmentForSystem(limitingChordAbove->measure()->system())
+                                          : nullptr;
+            if (!segAbove) {
+                segAbove = beam->beamSegments().front();
+            }
+            const BeamSegment* segBelow = limitingChordBelow->measure()
+                                          ? beam->beamSegmentForSystem(limitingChordBelow->measure()->system())
+                                          : nullptr;
+            if (!segBelow) {
+                segBelow = beam->beamSegments().front();
+            }
             const BeamLineSegment* topBeamLineSegmentForChordAbove = beam->topLevelLineSegmentForElement(limitingChordAbove);
-            double yTopSegAbove = 0.5 * (topBeamLineSegmentForChordAbove->line.y1() + topBeamLineSegmentForChordAbove->line.y2());
-            double distAbove = yTopSegAbove - yCenterSegment;
-
             const BeamLineSegment* topBeamLineSegmentForChordBelow = beam->topLevelLineSegmentForElement(limitingChordBelow);
-            double yTopSegBelow = 0.5 * (topBeamLineSegmentForChordBelow->line.y1() + topBeamLineSegmentForChordBelow->line.y2());
-            double distBelow = yTopSegBelow - yCenterSegment;
+            if (!segAbove->beamLineSegments().empty() && !segBelow->beamLineSegments().empty()
+                && topBeamLineSegmentForChordAbove && topBeamLineSegmentForChordBelow) {
+                const LineF& centerLineAbove = segAbove->beamLineSegments().front()->line;
+                double yCenterAbove = 0.5 * (centerLineAbove.y1() + centerLineAbove.y2());
+                double yTopSegAbove = 0.5 * (topBeamLineSegmentForChordAbove->line.y1() + topBeamLineSegmentForChordAbove->line.y2());
+                double distAbove = yTopSegAbove - yCenterAbove;
 
-            double averageDist = 0.5 * (distAbove + distBelow);
-            yMidPoint -= 0.5 * averageDist;
+                const LineF& centerLineBelow = segBelow->beamLineSegments().front()->line;
+                double yCenterBelow = 0.5 * (centerLineBelow.y1() + centerLineBelow.y2());
+                double yTopSegBelow = 0.5 * (topBeamLineSegmentForChordBelow->line.y1() + topBeamLineSegmentForChordBelow->line.y2());
+                double distBelow = yTopSegBelow - yCenterBelow;
+
+                double averageDist = 0.5 * (distAbove + distBelow);
+                yMidPoint -= 0.5 * averageDist;
+            }
         }
     }
 

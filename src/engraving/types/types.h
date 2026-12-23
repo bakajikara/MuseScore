@@ -114,6 +114,7 @@ enum class ElementType : unsigned char {
     DYNAMIC,
     EXPRESSION,
     BEAM,
+    BEAM_SEGMENT,
     LYRICS,
     FIGURED_BASS,
     FIGURED_BASS_ITEM,

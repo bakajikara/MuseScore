@@ -100,10 +100,6 @@ public:
 
     inline int directionIdx() const { return (m_direction == DirectionV::AUTO || m_direction == DirectionV::DOWN) ? 0 : 1; }
 
-    const std::vector<BeamLineSegment*>& beamLineSegments() const { return m_beamLineSegments; }
-    std::vector<BeamLineSegment*>& beamLineSegments() { return m_beamLineSegments; }
-    virtual void clearBeamLineSegments();
-
     const PointF& startAnchor() const { return m_startAnchor; }
     PointF& startAnchor() { return m_startAnchor; }
     void setStartAnchor(const PointF& p) { m_startAnchor = p; }
@@ -189,7 +185,6 @@ public:
 protected:
     BeamBase(const ElementType& type, EngravingObject* parent, ElementFlags flags = ElementFlag::ON_STAFF);
     BeamBase(const BeamBase&);
-    std::vector<BeamLineSegment*> m_beamLineSegments;
     PointF m_startAnchor;
     PointF m_endAnchor;
 

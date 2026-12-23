@@ -112,7 +112,9 @@ public:
     bool isEditable() const override { return true; }
     void dragGrip(EditData&) override;
 
-    void clearBeamLineSegments() override;
+    const std::vector<BeamLineSegment*>& beamLineSegments() const { return m_beamLineSegments; }
+    std::vector<BeamLineSegment*>& beamLineSegments() { return m_beamLineSegments; }
+    void clearBeamLineSegments();
 
     int maxCRMove() const override;
     int minCRMove() const override;
@@ -145,6 +147,7 @@ private:
     // we will want a vector of fragments similar to Beam's _beamFragments structure.
     // for now, a single fragment is sufficient
     BeamFragment m_beamFragment;
+    std::vector<BeamLineSegment*> m_beamLineSegments;
 
     //! NOTE for palette
     PainterPath m_path;

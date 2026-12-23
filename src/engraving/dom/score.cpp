@@ -1146,6 +1146,7 @@ void Score::addElement(EngravingItem* element)
     case ElementType::BEAM:
     {
         Beam* b = toBeam(element);
+        b->setRemovedFromScore(false);
         size_t n = b->elements().size();
         for (size_t i = 0; i < n; ++i) {
             b->elements().at(i)->setBeam(b);
@@ -1344,11 +1345,17 @@ void Score::removeElement(EngravingItem* element)
     }
 
     switch (et) {
-    case ElementType::BEAM:
-        for (ChordRest* cr : toBeam(element)->elements()) {
-            cr->setBeam(0);
+    case ElementType::BEAM: {
+        Beam* b = toBeam(element);
+        b->detachBeamSegments();
+        for (ChordRest* cr : b->elements()) {
+            if (cr->beam() == b) {
+                cr->setBeam(0);
+            }
         }
+        b->setRemovedFromScore(true);
         break;
+    }
 
     case ElementType::SLUR:
     case ElementType::HAMMER_ON_PULL_OFF:

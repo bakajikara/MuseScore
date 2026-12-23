@@ -206,6 +206,8 @@ void TDraw::drawItem(const EngravingItem* item, Painter* painter, const PaintOpt
         break;
     case ElementType::BEAM:         draw(item_cast<const Beam*>(item), painter, opt);
         break;
+    case ElementType::BEAM_SEGMENT: draw(item_cast<const BeamSegment*>(item), painter, opt);
+        break;
     case ElementType::BEND:         draw(item_cast<const Bend*>(item), painter, opt);
         break;
     case ElementType::HBOX:         draw(item_cast<const HBox*>(item), painter, opt);
@@ -933,7 +935,25 @@ void TDraw::draw(const BarLine* item, Painter* painter, const PaintOptions& opt)
 void TDraw::draw(const Beam* item, Painter* painter, const PaintOptions& opt)
 {
     TRACE_DRAW_ITEM;
-    if (item->beamLineSegments().empty()) {
+    const PointF beamPos = item->pagePos();
+    for (size_t i = 0; i < item->activeBeamSegmentCount() && i < item->beamSegments().size(); ++i) {
+        const BeamSegment* seg = item->beamSegments()[i];
+        const PointF delta = seg->pagePos() - beamPos;
+        if (!delta.isNull()) {
+            painter->save();
+            painter->translate(delta);
+            draw(seg, painter, opt);
+            painter->restore();
+        } else {
+            draw(seg, painter, opt);
+        }
+    }
+}
+
+void TDraw::draw(const BeamSegment* item, Painter* painter, const PaintOptions& opt)
+{
+    TRACE_DRAW_ITEM;
+    if (item->beamLineSegments().empty() || !item->beam()) {
         return;
     }
     painter->setBrush(Brush(item->curColor(opt)));
@@ -943,11 +963,12 @@ void TDraw::draw(const Beam* item, Painter* painter, const PaintOptions& opt)
     // (expression can be simplified?)
 
     const LineF bs = item->beamLineSegments().front()->line;
-    double d  = (std::abs(bs.y2() - bs.y1())) / (bs.x2() - bs.x1());
+    const double dx = bs.x2() - bs.x1();
+    double d = muse::RealIsNull(dx) ? 0.0 : (std::abs(bs.y2() - bs.y1())) / std::abs(dx);
     if (item->beamLineSegments().size() > 1 && d > M_PI / 6.0) {
         d = M_PI / 6.0;
     }
-    double ww = (item->beamWidth() / 2.0) / sin(M_PI_2 - atan(d));
+    double ww = (item->beam()->beamWidth() / 2.0) / sin(M_PI_2 - atan(d));
 
     for (const BeamLineSegment* bs1 : item->beamLineSegments()) {
         painter->drawPolygon(

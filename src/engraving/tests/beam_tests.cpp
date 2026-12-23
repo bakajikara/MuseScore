@@ -268,8 +268,10 @@ TEST_F(Engraving_BeamTests, singleGraceNoteBeam)
             EXPECT_TRUE(beam->isGrace());
             ASSERT_EQ(beam->elements().size(), 1);
             EXPECT_EQ(beam->elements().front(), grace);
-            ASSERT_EQ(beam->beamLineSegments().size(), duration == Constants::DIVISION / 2 ? 1 : 2);
-            for (const BeamLineSegment* segment : beam->beamLineSegments()) {
+            ASSERT_EQ(beam->activeBeamSegmentCount(), 1u);
+            const BeamSegment* beamSeg = beam->beamSegments().front();
+            ASSERT_EQ(beamSeg->beamLineSegments().size(), duration == Constants::DIVISION / 2 ? 1 : 2);
+            for (const BeamLineSegment* segment : beamSeg->beamLineSegments()) {
                 EXPECT_NEAR(segment->line.x2() - segment->line.x1(), grace->ldata()->bbox().width(), 0.001);
             }
             score->doLayout();

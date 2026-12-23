@@ -56,10 +56,6 @@ public:
 
     Beam* clone() const override { return new Beam(*this); }
 
-    bool isEditable() const override { return true; }
-    void startEdit(EditData&) override;
-    void dragGrip(EditData&) override;
-
     Fraction tick() const override;
     Fraction rtick() const override;
     Fraction ticks() const;
@@ -74,6 +70,12 @@ public:
     System* system() const;
     EngravingItem* layoutParent() const override;
     EngravingItem* accessibleParentItem() const override;
+    EngravingItemList accessibleChildren() const override;
+
+    void setSelected(bool f) override;
+    void setVisible(bool f) override;
+    void setColor(const Color& col) override;
+    void setZ(int val) override;
 
     const std::vector<ChordRest*>& elements() const { return m_elements; }
     std::vector<ChordRest*>& elements() { return m_elements; }
@@ -104,7 +106,9 @@ public:
     void setGrowRight(double val) { m_growRight = val; }
 
     PairF beamPos() const;
+    PairF beamPos(size_t fragIdx) const;
     void setBeamPos(const PairF& bp);
+    void setBeamPos(const PairF& bp, size_t fragIdx);
     double beamDist() const { return m_beamDist; }
     void setBeamDist(double d) { m_beamDist = d; }
     double beamWidth() const { return m_beamWidth; }
@@ -137,21 +141,9 @@ public:
     int maxCRMove() const override { return m_maxCRMove; }
     void setMaxMove(int val) { m_maxCRMove = val; }
 
-    void addSkyline(Skyline&);
-
     void triggerLayout() const override;
 
-    bool needStartEditingAfterSelecting() const override { return true; }
-    int gripsCount() const override { return 3; }
-    Grip initialEditModeGrip() const override { return Grip::END; }
-    Grip defaultGrip() const override { return Grip::MIDDLE; }
-    std::vector<PointF> gripsPositions(const EditData&) const override;
-
     static ActionIconType actionIconTypeForBeamMode(BeamMode);
-
-    RectF drag(EditData&) override;
-    bool isMovable() const override;
-    void startDrag(EditData&) override;
 
     bool hasAllRests();
 
@@ -162,7 +154,14 @@ public:
     std::vector<BeamFragment*>& beamFragments() { return m_fragments; }
     void addBeamFragment(BeamFragment* f) { m_fragments.push_back(f); }
 
-    void clearBeamLineSegments() override;
+    bool isCrossSystem() const { return m_activeBeamSegmentCount > 1; }
+    size_t activeBeamSegmentCount() const { return m_activeBeamSegmentCount; }
+    const std::vector<BeamSegment*>& beamSegments() const { return m_beamSegments; }
+    void ensureBeamSegments(size_t count);
+    void detachBeamSegments();
+    BeamSegment* beamSegmentForSystem(const System* sys) const;
+    void setRemovedFromScore(bool val) { m_removedFromScore = val; }
+    bool removedFromScore() const { return m_removedFromScore; }
 
     const StaffType* tab() const { return m_tab; }
     void setTab(const StaffType* t) { m_tab = t; }
@@ -180,10 +179,9 @@ private:
 
     friend class Factory;
     friend class BeamLineSegment;
+    friend class BeamSegment;
     Beam(Score* parent);
     Beam(const Beam&);
-
-    void initBeamEditData(EditData& ed);
 
     static constexpr std::array MAX_SLOPES = { 0, 1, 2, 3, 4, 5, 6, 7 };
 
@@ -207,15 +205,116 @@ private:
     const StaffType* m_tab = nullptr;
 
     std::vector<BeamFragment*> m_fragments; // beam splits across systems
+    std::vector<BeamSegment*> m_beamSegments;
+    size_t m_activeBeamSegmentCount = 0;
 
     int m_minCRMove = 0;                   // set in layout1()
     int m_maxCRMove = 0;
     int m_crossBeamPos = 0;
 
     bool m_noSlope = false;
+    bool m_removedFromScore = false;
     real_t m_slope = 0.0;
 
     std::vector<NotePosition> m_notePositions;
     std::vector<TremAnchor> m_tremAnchors;
+};
+
+//---------------------------------------------------------
+//   BeamSegment
+//    Per-system visual and interactive segment of a Beam.
+//    Owned by its Beam; placed on a System during layout.
+//---------------------------------------------------------
+
+class BeamSegment final : public EngravingItem
+{
+    OBJECT_ALLOCATOR(engraving, BeamSegment)
+    DECLARE_CLASSOF(ElementType::BEAM_SEGMENT)
+
+public:
+    BeamSegment(Beam* parent);
+    BeamSegment(const BeamSegment& s);
+    ~BeamSegment() override;
+
+    BeamSegment* clone() const override { return new BeamSegment(*this); }
+
+    Beam* beam() const { return toBeam(ownershipParent()); }
+
+    System* system() const { return m_system; }
+    void setSystem(System* s) { m_system = s; }
+    void moveToSystem(System* s);
+    EngravingItem* layoutParent() const override;
+    EngravingItem* accessibleParentItem() const override;
+
+    SpannerSegmentType segmentType() const { return m_segmentType; }
+    void setSegmentType(SpannerSegmentType t) { m_segmentType = t; }
+
+    size_t fragmentIdx() const { return m_fragmentIdx; }
+    void setFragmentIdx(size_t idx) { m_fragmentIdx = idx; }
+
+    const std::vector<ChordRest*>& elements() const { return m_elements; }
+    std::vector<ChordRest*>& elements() { return m_elements; }
+
+    const std::vector<BeamLineSegment*>& beamLineSegments() const { return m_beamLineSegments; }
+    std::vector<BeamLineSegment*>& beamLineSegments() { return m_beamLineSegments; }
+    void clearBeamLineSegments();
+
+    const PointF& startAnchor() const { return m_startAnchor; }
+    PointF& startAnchor() { return m_startAnchor; }
+    void setStartAnchor(const PointF& p) { m_startAnchor = p; }
+    const PointF& endAnchor() const { return m_endAnchor; }
+    PointF& endAnchor() { return m_endAnchor; }
+    void setEndAnchor(const PointF& p) { m_endAnchor = p; }
+
+    double slope() const { return m_slope; }
+    void setSlope(double s) { m_slope = s; }
+
+    void addSkyline(Skyline&) const;
+
+    Fraction tick() const override;
+    Fraction rtick() const override;
+    double mag() const override;
+    bool collectForDrawing() const override;
+    void spatiumChanged(double oldValue, double newValue) override;
+    void reset() override;
+    void triggerLayout() const override;
+
+    bool isEditable() const override { return true; }
+    bool needStartEditingAfterSelecting() const override { return true; }
+    int gripsCount() const override { return 3; }
+    Grip initialEditModeGrip() const override { return Grip::END; }
+    Grip defaultGrip() const override { return Grip::MIDDLE; }
+    std::vector<PointF> gripsPositions(const EditData&) const override;
+    void startEdit(EditData&) override;
+    void dragGrip(EditData&) override;
+    RectF drag(EditData&) override;
+    bool isMovable() const override { return true; }
+    void startDrag(EditData&) override;
+
+    bool acceptDrop(EditData&) const override;
+    EngravingItem* drop(Transaction& tx, EditData&) override;
+
+    void setSelected(bool f) override;
+    void setVisible(bool f) override;
+    void setColor(const Color& col) override;
+    void setZ(int val) override;
+
+    PropertyDelegate resolvePropertyDelegate(Pid) const override;
+    PropertyValue getProperty(Pid propertyId) const override;
+    bool setProperty(Pid propertyId, const PropertyValue& v) override;
+    PropertyValue propertyDefault(Pid id) const override;
+    Sid getPropertyStyle(Pid id) const override;
+    void resetProperty(Pid id) override;
+    void styleChanged() override;
+
+private:
+    System* m_system = nullptr;
+    SpannerSegmentType m_segmentType = SpannerSegmentType::SINGLE;
+    size_t m_fragmentIdx = 0;
+    std::vector<ChordRest*> m_elements;
+    std::vector<BeamLineSegment*> m_beamLineSegments;
+    PointF m_startAnchor;
+    PointF m_endAnchor;
+    real_t m_slope = 0.0;
 };
 } // namespace mu::engraving

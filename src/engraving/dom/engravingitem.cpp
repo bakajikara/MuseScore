@@ -3033,6 +3033,7 @@ Shape EngravingItem::LayoutData::shape(LD_ACCESS mode) const
     {
         switch (m_item->type()) {
         case ElementType::BEAM:
+        case ElementType::BEAM_SEGMENT:
         case ElementType::GRACE_NOTES_GROUP:
         case ElementType::ORNAMENT:
         case ElementType::OTTAVA_SEGMENT:

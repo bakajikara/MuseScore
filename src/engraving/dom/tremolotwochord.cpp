@@ -62,6 +62,10 @@ TremoloTwoChord::TremoloTwoChord(DummyParentOr<Chord> parent)
 TremoloTwoChord::TremoloTwoChord(const TremoloTwoChord& t)
     : BeamBase(t)
 {
+    m_beamLineSegments.reserve(t.m_beamLineSegments.size());
+    for (const BeamLineSegment* bs : t.m_beamLineSegments) {
+        m_beamLineSegments.push_back(new BeamLineSegment(*bs));
+    }
     setTremoloType(t.tremoloType());
     m_chord1       = t.chord1();
     m_chord2       = t.chord2();
@@ -500,7 +504,8 @@ void TremoloTwoChord::clearBeamLineSegments()
         }
     }
 
-    BeamBase::clearBeamLineSegments();
+    muse::DeleteAll(m_beamLineSegments);
+    m_beamLineSegments.clear();
 }
 
 int TremoloTwoChord::maxCRMove() const

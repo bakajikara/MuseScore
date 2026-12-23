@@ -1302,9 +1302,7 @@ void SystemLayout::layoutSystemElements(System* system, LayoutContext& ctx)
         }
     }
 
-    for (ChordRest* cr : elementsToLayout.chordRests) {
-        BeamLayout::layoutNonCrossBeams(cr, ctx);
-    }
+    BeamLayout::layoutSystem(system, ctx);
 
     RestLayout::alignRests(elementsToLayout.system, ctx);
     RestLayout::checkFullMeasureRestCollisions(elementsToLayout.system, ctx);
@@ -1832,16 +1830,14 @@ void SystemLayout::createSkylines(const ElementsToLayout& elementsToLayout, Layo
                             }
                         }
 
-                        // add beams to skline
-                        if (e->isChordRest()) {
-                            ChordRest* cr = toChordRest(e);
-                            if (BeamLayout::isStartOfNonCrossBeam(cr)) {
-                                Beam* b = cr->beam();
-                                b->addSkyline(skyline);
-                            }
-                        }
                     }
                 }
+            }
+        }
+
+        for (const BeamSegment* bs : system->beamSegments()) {
+            if (bs->staffIdx() == staffIdx && bs->beam() && !bs->beam()->cross()) {
+                bs->addSkyline(skyline);
             }
         }
     }

@@ -601,8 +601,14 @@ void EngravingCompat::resetAllElementsPositions(MasterScore* masterScore)
 
 static void resetBeamOffset(EngravingItem* e)
 {
-    if (e->isBeam() && toBeam(e)->fullCross()) {
-        e->reset();
+    Beam* beam = nullptr;
+    if (e->isBeamSegment()) {
+        beam = toBeamSegment(e)->beam();
+    } else if (e->isBeam()) {
+        beam = toBeam(e);
+    }
+    if (beam && beam->fullCross()) {
+        beam->reset();
     }
 }
 

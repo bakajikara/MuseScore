@@ -1070,10 +1070,6 @@ EngravingItem* ChordRest::nextSegmentElement()
 
 void ChordRest::scanElements(std::function<void(EngravingItem*)> func)
 {
-    if (m_beam && (m_beam->elements().front() == this)
-        && !measure()->stemless(staffIdx())) {
-        m_beam->scanElements(func);
-    }
     for (Lyrics* l : m_lyrics) {
         l->scanElements(func);
     }

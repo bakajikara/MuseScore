@@ -48,6 +48,7 @@ class BagpipeEmbellishment;
 class BarLine;
 class Beam;
 class BeamLineSegment;
+class BeamSegment;
 class Bend;
 class Box;
 class BoxLine;
@@ -440,6 +441,7 @@ public:
     CONVERT(Lyrics,        LYRICS)
     CONVERT(Stem,          STEM)
     CONVERT(Beam,          BEAM)
+    CONVERT(BeamSegment, BEAM_SEGMENT)
     CONVERT(Hook,          HOOK)
     CONVERT(StemSlash,     STEM_SLASH)
     CONVERT(LaissezVibSegment,    LAISSEZ_VIB_SEGMENT)
@@ -783,6 +785,7 @@ CONVERT(System)
 CONVERT(Lyrics)
 CONVERT(Stem)
 CONVERT(Beam)
+CONVERT(BeamSegment)
 CONVERT(Hook)
 CONVERT(StemSlash)
 CONVERT(SLine)
