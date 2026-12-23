@@ -2117,12 +2117,21 @@ static void fixTies(Chord* chord)
 
 static void readChord(Chord* chord, XmlReader& e, ReadContext& ctx)
 {
+    int chordStaffMove = 0;
     while (e.readNextStartElement()) {
         const AsciiStringView tag(e.name());
-        if (tag == "Note") {
+        if (tag == "move") {
+            chordStaffMove = e.readInt();
+            for (Note* n : chord->notes()) {
+                if (n->staffMove() == 0) {
+                    n->setStaffMove(chordStaffMove);
+                }
+            }
+        } else if (tag == "Note") {
             Note* note = Factory::createNote(chord);
             // the note needs to know the properties of the track it belongs to
             note->setTrack(chord->track());
+            note->setStaffMove(chordStaffMove);
             readNote206(note, e, ctx);
             chord->add(note);
         } else if (tag == "Stem") {

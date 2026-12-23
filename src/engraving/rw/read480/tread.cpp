@@ -2502,12 +2502,48 @@ void TRead::read(FSymbol* sym, XmlReader& e, ReadContext& ctx)
 
 void TRead::read(Chord* ch, XmlReader& e, ReadContext& ctx)
 {
+    int chordStaffMove = 0;
+    std::vector<Note*> notesWithExplicitStaffMove;
     while (e.readNextStartElement()) {
-        if (TRead::readProperties(ch, e, ctx)) {
+        const AsciiStringView tag(e.name());
+        if (tag == "staffMove") {
+            chordStaffMove = e.readInt();
+            for (Note* n : ch->notes()) {
+                bool hasExplicitStaffMove = false;
+                for (const Note* explicitNote : notesWithExplicitStaffMove) {
+                    if (explicitNote == n) {
+                        hasExplicitStaffMove = true;
+                        break;
+                    }
+                }
+                if (!hasExplicitStaffMove) {
+                    n->setStaffMove(chordStaffMove);
+                }
+            }
+        } else if (tag == "Note") {
+            Note* note = Factory::createNote(ch);
+            // the note needs to know the properties of the track it belongs to
+            note->setTrack(ch->track());
+            note->setStaffMove(chordStaffMove);
+            note->setTpc1(Tpc::TPC_INVALID);
+            note->setTpc2(Tpc::TPC_INVALID);
+            while (e.readNextStartElement()) {
+                if (e.name() == "staffMove") {
+                    notesWithExplicitStaffMove.push_back(note);
+                }
+                if (TRead::readProperties(note, e, ctx)) {
+                } else {
+                    e.unknown();
+                }
+            }
+            note->setupAfterRead(ctx.tick(), ctx.pasteMode());
+            ch->add(note);
+        } else if (TRead::readProperties(ch, e, ctx)) {
         } else {
             e.unknown();
         }
     }
+    ch->checkStaffMoveValidity();
 }
 
 bool TRead::readProperties(Chord* ch, XmlReader& e, ReadContext& ctx)
@@ -3343,6 +3379,9 @@ bool TRead::readProperties(Note* n, XmlReader& e, ReadContext& ctx)
         TRead::readProperty(n, e, ctx, Pid::VELO_TYPE);
     } else if (tag == "line") {
         n->setLine(e.readInt());
+    } else if (tag == "staffMove") {
+        n->setStaffMove(e.readInt());
+        n->checkStaffMoveValidity();
     } else if (tag == "Fingering") {
         Fingering* f = Factory::createFingering(n);
         f->setTrack(n->track());

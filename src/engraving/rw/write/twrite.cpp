@@ -2527,6 +2527,11 @@ void TWrite::write(const Note* item, XmlWriter& xml, WriteContext& ctx)
         writeProperty(item, xml, id);
     }
 
+    const int chordStaffMove = item->chord() ? item->chord()->staffMove() : 0;
+    if (item->staffMove() != chordStaffMove) {
+        xml.tag("staffMove", item->staffMove());
+    }
+
     for (Spanner* e : item->spannerBack()) {
         TWrite::writeItem(e, xml, ctx);
     }
