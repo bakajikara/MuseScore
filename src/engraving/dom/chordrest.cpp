@@ -1287,6 +1287,20 @@ bool ChordRest::isBelowCrossBeam(const BeamBase* beamBase) const
     return staffMove() >= beamBase->crossStaffIdx();
 }
 
+staff_idx_t ChordRest::vStaffIdx() const
+{
+    const int target = static_cast<int>(staffIdx()) + staffMove();
+    if (target < 0) {
+        return 0;
+    }
+    const staff_idx_t idx = static_cast<staff_idx_t>(target);
+    const staff_idx_t nstaves = score() ? score()->nstaves() : 0;
+    if (nstaves > 0 && idx >= nstaves) {
+        return nstaves - 1;
+    }
+    return idx;
+}
+
 void ChordRest::checkStaffMoveValidity()
 {
     if (!staff()) {

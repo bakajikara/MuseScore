@@ -1873,9 +1873,19 @@ bool MeiImporter::readChord(pugi::xml_node chordNode, Measure* measure, int trac
         }
     }
 
+    int chordStaffMove = 0;
+    if (meiChord.HasStaff()) {
+        int staffN = meiChord.GetStaff().front();
+        int staffMoveIdx = this->getStaffIndex(staffN);
+        int staffMove = staffMoveIdx - static_cast<int>(track2staff(track));
+        if (staffMove == -1 || staffMove == 1) {
+            chordStaffMove = staffMove;
+        }
+    }
+
     pugi::xpath_node_set notes = chordNode.select_nodes(".//note");
     for (pugi::xpath_node xpathNode : notes) {
-        this->readNote(xpathNode.node(), measure, track, chordTicks, chord);
+        this->readNote(xpathNode.node(), measure, track, chordTicks, chord, chordStaffMove);
     }
 
     return true;
@@ -2046,7 +2056,7 @@ bool MeiImporter::readMRpt(pugi::xml_node mRptNode, Measure* measure, int track,
  * Read a note.
  */
 
-bool MeiImporter::readNote(pugi::xml_node noteNode, Measure* measure, int track, Fraction& ticks, Chord* chord)
+bool MeiImporter::readNote(pugi::xml_node noteNode, Measure* measure, int track, Fraction& ticks, Chord* chord, int defaultStaffMove)
 {
     IF_ASSERT_FAILED(measure) {
         return false;
@@ -2131,6 +2141,17 @@ bool MeiImporter::readNote(pugi::xml_node noteNode, Measure* measure, int track,
 
     note->setTrack(track);
     chord->add(note);
+
+    if (meiNote.HasStaff()) {
+        int staffN = meiNote.GetStaff().front();
+        int staffMoveIdx = this->getStaffIndex(staffN);
+        int staffMove = staffMoveIdx - static_cast<int>(track2staff(track));
+        if (staffMove == -1 || staffMove == 1) {
+            note->setStaffMove(staffMove);
+        }
+    } else if (defaultStaffMove != 0) {
+        note->setStaffMove(defaultStaffMove);
+    }
 
     // read chord lines
     pugi::xpath_node_set elements = noteNode.select_nodes("./artic");

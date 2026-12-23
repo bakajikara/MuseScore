@@ -256,6 +256,19 @@ public:
     Note* selectedNote() const;
 
     PointF pagePos() const override;        ///< position in page coordinates
+    int staffMove() const override;
+    void setStaffMove(int val) override;
+    void checkStaffMoveValidity() override;
+    bool isBelowCrossBeam(const BeamBase* beamBase) const override;
+    int minNoteStaffMove() const;
+    int maxNoteStaffMove() const;
+    bool hasCrossStaffNotes() const;
+    bool hasNotesOnStaff(staff_idx_t staffIdx) const;
+    staff_idx_t minVStaffIdx() const;
+    staff_idx_t maxVStaffIdx() const;
+    staff_idx_t firstShownVStaffIdx() const;
+    staff_idx_t lastShownVStaffIdx() const;
+    double staffYDelta(staff_idx_t targetStaffIdx) const;
     void cmdUpdateNotes(AccidentalState*, staff_idx_t staffIdx);
 
     NoteType noteType() const { return m_noteType; }

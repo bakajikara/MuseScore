@@ -92,11 +92,11 @@ public:
     bool isSmall() const { return m_isSmall; }
     void setSmall(bool val) { m_isSmall = val; }
 
-    int staffMove() const { return m_staffMove; }
-    void setStaffMove(int val) { m_staffMove = val; }
+    virtual int staffMove() const { return m_staffMove; }
+    virtual void setStaffMove(int val) { m_staffMove = val; }
     int storedStaffMove() const { return m_storedStaffMove; }
-    staff_idx_t vStaffIdx() const override { return staffIdx() + m_staffMove; }
-    void checkStaffMoveValidity();
+    staff_idx_t vStaffIdx() const override;
+    virtual void checkStaffMoveValidity();
 
     const TDuration durationType() const
     {
@@ -192,7 +192,7 @@ public:
     TabDurationSymbol* tabDur() const { return m_tabDur; }
     void setTabDur(TabDurationSymbol* s) { m_tabDur = s; }
 
-    bool isBelowCrossBeam(const BeamBase* beamBase) const;
+    virtual bool isBelowCrossBeam(const BeamBase* beamBase) const;
 
     bool hasFollowingJumpItem() const;
     bool hasPrecedingJumpItem() const;

@@ -737,6 +737,8 @@ Note::Note(const Note& n, bool link)
     m_userDotPosition   = n.m_userDotPosition;
     m_fixed             = n.m_fixed;
     m_fixedLine         = n.m_fixedLine;
+    m_staffMove         = n.m_staffMove;
+    m_storedStaffMove   = n.m_storedStaffMove;
     m_harmonic          = n.m_harmonic;
     m_hasParens         = n.m_hasParens;
     m_hideGeneratedParens = n.m_hideGeneratedParens;
@@ -2182,7 +2184,8 @@ static bool hasAlteredUnison(Note* note)
     AccidentalVal accVal = tpc2alter(note->tpc());
     int absLine = absStep(note->tpc(), note->epitch());
     return std::find_if(chordNotes.begin(), chordNotes.end(), [note, accVal, absLine](Note* n) {
-        return n != note && !n->hidden() && absStep(n->tpc(), n->epitch()) == absLine && tpc2alter(n->tpc()) != accVal;
+        return n != note && !n->hidden() && n->vStaffIdx() == note->vStaffIdx()
+               && absStep(n->tpc(), n->epitch()) == absLine && tpc2alter(n->tpc()) != accVal;
     }) != chordNotes.end();
 }
 
@@ -2883,7 +2886,7 @@ void Note::verticalDrag(EditData& ed)
             }
         }
     } else {
-        staff_idx_t idx = chord()->vStaffIdx();
+        staff_idx_t idx = vStaffIdx();
         bool error = false;
         AccidentalVal accOffs = firstTiedNote()->chord()->measure()->findAccidental(
             firstTiedNote()->chord()->segment(), idx, ned->line + lineOffset, error);
@@ -3000,7 +3003,7 @@ void Note::updateRelLine(int absLine, bool undoable)
     }
     // int idx      = staffIdx() + chord()->staffMove();
     assert(staffIdx() == chord()->staffIdx());
-    staff_idx_t idx      = chord()->vStaffIdx();
+    staff_idx_t idx      = vStaffIdx();
 
     const Staff* staff  = score()->staff(idx);
     const StaffType* st = staff->staffTypeForElement(this);
@@ -3144,6 +3147,8 @@ PropertyValue Note::getProperty(Pid propertyId) const
         return fixed();
     case Pid::FIXED_LINE:
         return fixedLine();
+    case Pid::STAFF_MOVE:
+        return staffMove();
     case Pid::HAS_PARENTHESES:
         return m_hasParens ? ParenthesesMode::BOTH : ParenthesesMode::NONE;
     case Pid::HIDE_GENERATED_PARENTHESES:
@@ -3251,6 +3256,9 @@ bool Note::setProperty(Pid propertyId, const PropertyValue& v)
     case Pid::FIXED_LINE:
         setFixedLine(v.toInt());
         break;
+    case Pid::STAFF_MOVE:
+        setStaffMove(v.toInt());
+        break;
     case Pid::HAS_PARENTHESES:
         if (v.value<ParenthesesMode>() != ParenthesesMode::BOTH && v.value<ParenthesesMode>() != ParenthesesMode::NONE) {
             ASSERT_X("Notes cannot set left & right parens individually");
@@ -3314,6 +3322,7 @@ PropertyValue Note::propertyDefault(Pid propertyId) const
     case Pid::FIXED:
         return false;
     case Pid::FIXED_LINE:
+    case Pid::STAFF_MOVE:
         return 0;
     case Pid::TPC2:
         return getProperty(Pid::TPC1);
@@ -3481,9 +3490,9 @@ String Note::screenReaderInfo() const
                     ? tpcUserName(true, true)
                     //: head as in note head. %1 is head type (circle, cross, etc.). %2 is pitch (e.g. Db4).
                     : muse::mtrc("engraving", "%1 head %2").arg(translatedSubtypeUserName()).arg(tpcUserName(true));
-        if (chord->staffMove() < 0) {
+        if (staffMove() < 0) {
             duration += u"; " + muse::mtrc("engraving", "Cross-staff above");
-        } else if (chord->staffMove() > 0) {
+        } else if (staffMove() > 0) {
             duration += u"; " + muse::mtrc("engraving", "Cross-staff below");
         }
 
@@ -4268,7 +4277,78 @@ bool Note::transpose(Interval interval, bool useDoubleSharpsFlats)
 staff_idx_t Note::vStaffIdx() const
 {
     const Chord* c = chord();
-    return c ? c->vStaffIdx() : EngravingItem::vStaffIdx();
+    if (!c) {
+        return EngravingItem::vStaffIdx();
+    }
+    const int target = static_cast<int>(c->staffIdx()) + m_staffMove;
+    if (target < 0) {
+        return 0;
+    }
+    const staff_idx_t nstaves = score() ? score()->nstaves() : 0;
+    if (nstaves > 0 && static_cast<staff_idx_t>(target) >= nstaves) {
+        return nstaves - 1;
+    }
+    return static_cast<staff_idx_t>(target);
+}
+
+void Note::checkStaffMoveValidity()
+{
+    const Chord* c = chord();
+    if (!c || !staff() || !part()) {
+        return;
+    }
+
+    const int move = m_staffMove ? m_staffMove : m_storedStaffMove;
+    const int targetIdx = static_cast<int>(c->staffIdx()) + move;
+    const Staff* baseStaff = staff();
+    const StaffType* baseStaffType = baseStaff->staffTypeForElement(this);
+    const TrackRange trackRange = part()->trackRange();
+    const staff_idx_t minStaff = track2staff(trackRange.startTrack);
+    const staff_idx_t maxStaff = track2staff(trackRange.endTrack);
+    const Staff* targetStaff = (targetIdx >= 0 && static_cast<staff_idx_t>(targetIdx) < score()->nstaves())
+                               ? score()->staff(static_cast<staff_idx_t>(targetIdx))
+                               : nullptr;
+    const StaffType* targetStaffType = targetStaff ? targetStaff->staffTypeForElement(this) : nullptr;
+    const bool isDestinationValid = targetStaff && targetStaff->visible()
+                                    && static_cast<staff_idx_t>(targetIdx) >= minStaff
+                                    && static_cast<staff_idx_t>(targetIdx) < maxStaff
+                                    && targetStaffType && targetStaffType->group() == baseStaffType->group()
+                                    && targetStaff->isLinked() == baseStaff->isLinked();
+    if (!isDestinationValid) {
+        if (m_staffMove) {
+            m_storedStaffMove = m_staffMove;
+        }
+        m_staffMove = 0;
+    } else if (!m_staffMove && m_storedStaffMove) {
+        m_staffMove = m_storedStaffMove;
+        m_storedStaffMove = 0;
+    } else {
+        m_storedStaffMove = 0;
+    }
+}
+
+PointF Note::pagePos() const
+{
+    PointF p = EngravingItem::pagePos();
+    if (const Chord* c = chord()) {
+        const staff_idx_t noteStaff = vStaffIdx();
+        if (noteStaff != c->vStaffIdx()) {
+            p.ry() += c->staffYDelta(noteStaff);
+        }
+    }
+    return p;
+}
+
+PointF Note::canvasPos() const
+{
+    PointF p = EngravingItem::canvasPos();
+    if (const Chord* c = chord()) {
+        const staff_idx_t noteStaff = vStaffIdx();
+        if (noteStaff != c->vStaffIdx()) {
+            p.ry() += c->staffYDelta(noteStaff);
+        }
+    }
+    return p;
 }
 
 void Note::setJianpuOctaveDotCount(size_t count)

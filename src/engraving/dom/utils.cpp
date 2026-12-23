@@ -1891,6 +1891,12 @@ Lyrics* searchNextLyrics(Segment* s, staff_idx_t staffIdx, int verse, PlacementV
 
 bool noteIsBefore(const Note* n1, const Note* n2)
 {
+    const staff_idx_t s1 = n1->vStaffIdx();
+    const staff_idx_t s2 = n2->vStaffIdx();
+    if (s1 != s2) {
+        return s1 > s2;
+    }
+
     const int l1 = n1->line();
     const int l2 = n2->line();
     if (l1 != l2) {

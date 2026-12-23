@@ -42,6 +42,32 @@ LedgerLine::~LedgerLine()
 {
 }
 
+staff_idx_t LedgerLine::vStaffIdx() const
+{
+    if (m_vStaffIdx != muse::nidx) {
+        return m_vStaffIdx;
+    }
+    return chord() ? chord()->vStaffIdx() : EngravingItem::vStaffIdx();
+}
+
+PointF LedgerLine::pagePos() const
+{
+    PointF p = EngravingItem::pagePos();
+    if (const Chord* c = chord()) {
+        p.ry() += c->staffYDelta(vStaffIdx());
+    }
+    return p;
+}
+
+PointF LedgerLine::canvasPos() const
+{
+    PointF p = EngravingItem::canvasPos();
+    if (const Chord* c = chord()) {
+        p.ry() += c->staffYDelta(vStaffIdx());
+    }
+    return p;
+}
+
 //---------------------------------------------------------
 //   spatiumChanged
 //---------------------------------------------------------
