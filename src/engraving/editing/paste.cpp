@@ -99,10 +99,19 @@ void Paste::pasteChordRest(Transaction& tx, Score* score, ChordRest* cr, const F
     int twoNoteTremoloFactor = 1;
     if (cr->isChord()) {
         Chord* chord = toChord(cr);
-        if (chord->vStaffIdx() >= chord->score()->nstaves()) {
-            // check if staffMove moves a note to a
-            // nonexistent staff
-            chord->setStaffMove(0);
+        auto clearInvalidMoves = [](Chord* ch) {
+            for (Note* note : ch->notes()) {
+                if (note->staffMove() != 0 || note->storedStaffMove() != 0) {
+                    note->checkStaffMoveValidity();
+                    if (note->staffMove() == 0 && note->storedStaffMove() != 0) {
+                        note->setStaffMove(0);
+                    }
+                }
+            }
+        };
+        clearInvalidMoves(chord);
+        for (Chord* gn : chord->graceNotes()) {
+            clearInvalidMoves(gn);
         }
         Transpose::transposeChord(chord, tick);
         if (chord->tremoloTwoChord()) {
@@ -344,7 +353,7 @@ void Paste::repeatListSelection(Transaction& tx, Score* score)
         }
 
         NoteVal nval = n->noteVal();
-        Note* newNote = NoteInput::addPitch(tx, score, nval, addFlag);
+        Note* newNote = NoteInput::addPitch(tx, score, nval, addFlag, nullptr, n->staffMove());
         IF_ASSERT_FAILED(newNote) {
             continue;
         }

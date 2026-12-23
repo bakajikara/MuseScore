@@ -499,9 +499,13 @@ Chord* Score::addChord(const Fraction& tick, TDuration d, Chord* oc, bool genTie
         nn->setPitch(n->pitch());
         nn->setTpc1(n->tpc1());
         nn->setTpc2(n->tpc2());
+        if (n->staffMove() != 0) {
+            nn->setStaffMove(n->staffMove());
+        }
         chord->add(nn);
     }
     undoAddCR(chord, measure, tick);
+    chord->checkStaffMoveValidity();
 
     //
     // now as both chords are in place

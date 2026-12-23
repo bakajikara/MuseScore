@@ -545,7 +545,7 @@ void Score::addInterval(int val, const std::vector<Note*>& nl)
                 nval.tpc2 = on->tpc2();
             } else {
                 int line      = on->line() - deltaLine;
-                Staff* estaff = staff(chord->vStaffIdx());
+                Staff* estaff = staff(on->vStaffIdx());
                 ClefType clef = estaff->clef(tick);
                 Key key       = estaff->key(tick);
                 int ntpc;
@@ -586,6 +586,13 @@ void Score::addInterval(int val, const std::vector<Note*>& nl)
 
         Note* note = Factory::createNote(chord);
         note->setTrack(chord->track());
+        if (on->staffMove() != 0) {
+            note->setStaffMove(on->staffMove());
+            note->checkStaffMoveValidity();
+            if (note->staffMove() == 0 && note->storedStaffMove() != 0) {
+                note->setStaffMove(0);
+            }
+        }
         note->setNval(nval, tick);
         undoAddElement(note);
 

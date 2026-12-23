@@ -3721,9 +3721,56 @@ void NotationInteraction::moveChordRestToStaff(MoveDirection dir)
     startEdit(TranslatableString("undoableAction", "Move chord/rest to staff"));
 
     engraving::Transaction& tx = score()->transactionManager()->currentOrDummyTransaction();
-    for (EngravingItem* e: score()->selection().uniqueElements()) {
-        ChordRest* cr = asChordRest(e);
-        if (cr != nullptr) {
+    if (score()->selection().isRange()) {
+        for (EngravingItem* e: score()->selection().uniqueElements()) {
+            ChordRest* cr = asChordRest(e);
+            if (cr != nullptr) {
+                if (dir == MoveDirection::Up) {
+                    EditCrossStaff::moveUp(tx, score(), cr);
+                } else if (dir == MoveDirection::Down) {
+                    EditCrossStaff::moveDown(tx, score(), cr);
+                }
+            }
+        }
+    } else {
+        std::map<Chord*, std::vector<Note*> > selectedNotesByChord;
+        std::vector<ChordRest*> wholeChordRests;
+
+        for (EngravingItem* e : score()->selection().uniqueElements()) {
+            if (!e) {
+                continue;
+            }
+            if (e->isNote()) {
+                Note* note = toNote(e);
+                if (Chord* chord = note->chord()) {
+                    selectedNotesByChord[chord].push_back(note);
+                }
+            } else if (e->isChordRest()) {
+                ChordRest* cr = toChordRest(e);
+                if (!muse::contains(wholeChordRests, cr)) {
+                    wholeChordRests.push_back(cr);
+                }
+            }
+        }
+
+        for (const auto& [chord, selectedNotes] : selectedNotesByChord) {
+            if (muse::contains(wholeChordRests, static_cast<ChordRest*>(chord))) {
+                continue;
+            }
+            if (chord->notes().size() > 1 && selectedNotes.size() < chord->notes().size()) {
+                for (Note* note : selectedNotes) {
+                    if (dir == MoveDirection::Up) {
+                        EditCrossStaff::moveUp(tx, score(), note);
+                    } else if (dir == MoveDirection::Down) {
+                        EditCrossStaff::moveDown(tx, score(), note);
+                    }
+                }
+            } else {
+                wholeChordRests.push_back(chord);
+            }
+        }
+
+        for (ChordRest* cr : wholeChordRests) {
             if (dir == MoveDirection::Up) {
                 EditCrossStaff::moveUp(tx, score(), cr);
             } else if (dir == MoveDirection::Down) {

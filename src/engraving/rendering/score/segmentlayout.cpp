@@ -125,7 +125,13 @@ void SegmentLayout::checkStaffMoveValidity(const Segment& segment, track_idx_t s
         ChordRest* cr = toChordRest(segment.element(t));
         if (cr) {
             // Check if requested cross-staff is possible
-            if (cr->staffMove() || cr->storedStaffMove()) {
+            if (cr->isChord()) {
+                for (Note* note : toChord(cr)->notes()) {
+                    if (note->staffMove() || note->storedStaffMove()) {
+                        note->checkStaffMoveValidity();
+                    }
+                }
+            } else if (cr->staffMove() || cr->storedStaffMove()) {
                 cr->checkStaffMoveValidity();
             }
         }
