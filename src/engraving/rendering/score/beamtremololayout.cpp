@@ -184,11 +184,18 @@ void BeamTremoloLayout::offsetBeamToRemoveCollisions(const BeamBase* item, const
                 const bool beamClearsAnchor = (ldata->up && muse::RealIsEqualOrLess(desiredY, anchor.y() + reduction))
                                               || (!ldata->up && muse::RealIsEqualOrMore(desiredY, anchor.y() - reduction));
 
-                const Note* note = ldata->up ? toChord(chordRest)->downNote() : toChord(chordRest)->upNote();
+                const Chord* crChord = toChord(chordRest);
+                const bool hasCross = crChord->hasCrossStaffNotes();
+                const Note* note = hasCross
+                                   ? (ldata->up ? crChord->upNote() : crChord->downNote())
+                                   : (ldata->up ? crChord->downNote() : crChord->upNote());
                 const double noteAnchor = (ldata->up ? note->stemUpSE().y() : note->stemDownNW().y()) + note->pagePos().y()
                                           - item->pagePos().y();
-                // Resultant length in quarter spaces
-                const int desiredLen = std::abs(round((desiredY - noteAnchor) / ldata->spatium * 4)) + 1;
+                // Resultant length in quarter spaces (signed for cross-staff chords so a piercing beam fails)
+                const double signedDelta = ldata->up ? (noteAnchor - desiredY) : (desiredY - noteAnchor);
+                const int desiredLen = hasCross
+                                       ? static_cast<int>(round(signedDelta / ldata->spatium * 4)) + 1
+                                       : static_cast<int>(std::abs(round((desiredY - noteAnchor) / ldata->spatium * 4))) + 1;
 
                 if (beamClearsAnchor && desiredLen >= round(minLen * chordRest->mag())) {
                     break;
@@ -247,8 +254,18 @@ void BeamTremoloLayout::offsetBeamWithAnchorShortening(const BeamBase::LayoutDat
     maxDictatorReduce = std::min(std::abs(dictator - targetLine), maxDictatorReduce);
 
     bool isFlat = dictator == pointer;
-    const BeamBase::NotePosition startPos = BeamBase::NotePosition(startChord->line(), startChord->vStaffIdx());
-    const BeamBase::NotePosition endPos = BeamBase::NotePosition(endChord->line(), endChord->vStaffIdx());
+    const Note* startOuterNote = startChord->hasCrossStaffNotes()
+                                 ? (ldata->up ? startChord->upNote() : startChord->downNote())
+                                 : nullptr;
+    const Note* endOuterNote = endChord->hasCrossStaffNotes()
+                               ? (ldata->up ? endChord->upNote() : endChord->downNote())
+                               : nullptr;
+    const BeamBase::NotePosition startPos = startOuterNote
+                                            ? BeamBase::NotePosition(startOuterNote->line(), startOuterNote->vStaffIdx())
+                                            : BeamBase::NotePosition(startChord->line(), startChord->vStaffIdx());
+    const BeamBase::NotePosition endPos = endOuterNote
+                                          ? BeamBase::NotePosition(endOuterNote->line(), endOuterNote->vStaffIdx())
+                                          : BeamBase::NotePosition(endChord->line(), endChord->vStaffIdx());
     bool isAscending = startPos > endPos;
     int towardBeam = ldata->up ? -1 : 1;
     int newDictator = dictator;
@@ -328,6 +345,12 @@ void BeamTremoloLayout::extendStem(const BeamBase::LayoutData* ldata, Chord* cho
     for (ShapeElement& shapeEl : chord->segment()->staffShape(chord->vStaffIdx()).elements()) {
         if (shapeEl.item() == stem) {
             shapeEl = ShapeElement(stem->ldata()->bbox().translated(stem->pos() + chord->pos()), stem);
+        }
+    }
+    if (chord->hasCrossStaffNotes()) {
+        const Note* endNote = chord->up() ? chord->upNote() : chord->downNote();
+        if (endNote && endNote->vStaffIdx() != chord->vStaffIdx()) {
+            chord->segment()->createShape(endNote->vStaffIdx());
         }
     }
 }
@@ -742,7 +765,10 @@ bool BeamTremoloLayout::calculateAnchors(const BeamBase* item, BeamBase::LayoutD
     std::vector<Chord*> chordsClosestToBeam;
 
     for (ChordRest* cr : ldata->elements) {
-        if (cr->isChord() && cr->vStaffIdx() == closestStaffToBeam) {
+        if (cr->isChord()
+            && (toChord(cr)->hasCrossStaffNotes()
+                ? toChord(cr)->hasNotesOnStaff(closestStaffToBeam)
+                : cr->vStaffIdx() == closestStaffToBeam)) {
             chordsClosestToBeam.push_back(toChord(cr));
         }
     }
@@ -750,18 +776,24 @@ bool BeamTremoloLayout::calculateAnchors(const BeamBase* item, BeamBase::LayoutD
     ldata->startAnchor = chordBeamAnchor(ldata, startChord, ChordBeamAnchorType::Start);
     ldata->endAnchor = chordBeamAnchor(ldata, endChord, ChordBeamAnchorType::End);
 
+    const Note* startOuterNote = ldata->up ? startChord->upNote() : startChord->downNote();
+    const Note* endOuterNote = ldata->up ? endChord->upNote() : endChord->downNote();
     double startLength = startChord->defaultStemLength();
     double endLength = endChord->defaultStemLength();
-    double startAnchorBase = ldata->startAnchor.y() + (ldata->up ? startLength : -startLength);
-    double endAnchorBase = ldata->endAnchor.y() + (ldata->up ? endLength : -endLength);
-    int startNote = ldata->up ? startChord->upNote()->line() : startChord->downNote()->line();
-    int endNote = ldata->up ? endChord->upNote()->line() : endChord->downNote()->line();
+    double startAnchorBase = startChord->hasCrossStaffNotes()
+                             ? startOuterNote->pagePos().y()
+                             : ldata->startAnchor.y() + (ldata->up ? startLength : -startLength);
+    double endAnchorBase = endChord->hasCrossStaffNotes()
+                           ? endOuterNote->pagePos().y()
+                           : ldata->endAnchor.y() + (ldata->up ? endLength : -endLength);
+    int startNote = startOuterNote->line();
+    int endNote = endOuterNote->line();
     if (ldata->tab) {
         startNote = ldata->up ? startChord->upString() : startChord->downString();
         endNote = ldata->up ? endChord->upString() : endChord->downString();
     }
-    staff_idx_t startStaff = startChord->vStaffIdx();
-    staff_idx_t endStaff = endChord->vStaffIdx();
+    staff_idx_t startStaff = startOuterNote->vStaffIdx();
+    staff_idx_t endStaff = endOuterNote->vStaffIdx();
     BeamBase::NotePosition startPos = BeamBase::NotePosition(startNote, startStaff);
     BeamBase::NotePosition endPos = BeamBase::NotePosition(endNote, endStaff);
 

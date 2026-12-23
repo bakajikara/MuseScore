@@ -2197,7 +2197,7 @@ void SystemLayout::updateCrossBeams(System* system, LayoutContext& ctx)
                     continue;
                 }
                 Chord* chord = toChord(e);
-                if (chord->beam() && (chord->beam()->cross() || chord->beam()->userModified())
+                if (chord->beam() && (chord->beam()->cross() || BeamLayout::hasCrossStaffChord(chord->beam()) || chord->beam()->userModified())
                     && chord->beam()->elements().front() == chord) {
                     bool prevUp = chord->up();
                     Stem* stem = chord->stem();
@@ -2205,18 +2205,19 @@ void SystemLayout::updateCrossBeams(System* system, LayoutContext& ctx)
                     BeamLayout::layout(chord->beam(), ctx);
                     if (chord->up() != prevUp || (stem && stem->length() != prevStemLength)) {
                         // If the chord has changed direction needs to be re-laid out
-                        ChordLayout::layoutChords1(ctx, &seg, chord->vStaffIdx());
+                        ChordLayout::relayoutChordAfterStemFlip(chord, ctx);
                         somethingChanged = true;
                     }
                 } else if (chord->tremoloTwoChord()) {
                     TremoloTwoChord* t = chord->tremoloTwoChord();
                     Chord* c1 = t->chord1();
                     Chord* c2 = t->chord2();
-                    if (t->userModified() || (c1->staffMove() != 0 || c2->staffMove() != 0)) {
+                    if (t->userModified() || c1->staffMove() != 0 || c2->staffMove() != 0
+                        || c1->hasCrossStaffNotes() || c2->hasCrossStaffNotes()) {
                         bool prevUp = chord->up();
                         ChordLayout::computeUp(chord, ctx);
                         if (chord->up() != prevUp) {
-                            ChordLayout::layoutChords1(ctx, &seg, chord->vStaffIdx());
+                            ChordLayout::relayoutChordAfterStemFlip(chord, ctx);
                             somethingChanged = true;
                         }
                     }

@@ -87,6 +87,8 @@ public:
     int crossStaffIdx() const;
     int defaultCrossStaffIdx() const;
     bool acceptCrossStaffMove(int move) const;
+    virtual bool isValidCrossStaffIdx(int c) const;
+    virtual bool defaultCrossStaffUp() const { return m_up; }
 
     bool up() const { return m_up; }
     void setUp(bool v) { m_up = v; }

@@ -1058,8 +1058,18 @@ void Chord::setBeamExtension(double extension)
 {
     if (m_stem) {
         double baseLength = m_stem->absoluteFromSpatium(m_stem->baseLength());
-        m_stem->setBaseLength(std::max(Spatium::fromAbsolute(baseLength + extension, spatium()), 0.0_sp));
-        m_defaultStemLength = std::max(m_defaultStemLength + extension, m_stem->absoluteFromSpatium(m_stem->baseLength()));
+        double newLength = baseLength + extension;
+        if (hasCrossStaffNotes()) {
+            const Note* upN = upNote();
+            const Note* downN = downNote();
+            const double span = std::max(0.0, (downN->ldata()->pos().y() + staffYDelta(downN->vStaffIdx()))
+                                         - (upN->ldata()->pos().y() + staffYDelta(upN->vStaffIdx())));
+            newLength = std::max(newLength, span);
+        } else {
+            newLength = std::max(newLength, 0.0);
+        }
+        m_stem->setBaseLength(Spatium::fromAbsolute(newLength, spatium()));
+        m_defaultStemLength = std::max(m_defaultStemLength + extension, newLength);
     }
 }
 

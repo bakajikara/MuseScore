@@ -116,6 +116,7 @@ public:
 
     int maxCRMove() const override;
     int minCRMove() const override;
+    bool isValidCrossStaffIdx(int c) const override;
 
     //! NOTE for palettes
     muse::draw::PainterPath basePath(double stretch = 0) const;

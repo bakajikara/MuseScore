@@ -838,6 +838,38 @@ BeamSegment::BeamSegment(EngravingItem* b)
     DO_ASSERT(parentElement->isType(ElementType::BEAM) || parentElement->isType(ElementType::TREMOLO_TWOCHORD));
 }
 
+bool Beam::isValidCrossStaffIdx(int c) const
+{
+    if (!BeamBase::isValidCrossStaffIdx(c)) {
+        return false;
+    }
+    for (const ChordRest* cr : m_elements) {
+        if (!cr || !cr->isChord()) {
+            continue;
+        }
+        const Chord* ch = toChord(cr);
+        if (ch->minNoteStaffMove() < c && c <= ch->maxNoteStaffMove()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Beam::defaultCrossStaffUp() const
+{
+    if (m_hasDefaultCrossStaffUp) {
+        return m_defaultCrossStaffUp;
+    }
+    if (m_notePositions.empty()) {
+        return up();
+    }
+    int sum = 0;
+    for (const NotePosition& pos : m_notePositions) {
+        sum += pos.line;
+    }
+    return sum > 0;
+}
+
 Shape BeamSegment::shape() const
 {
     Shape shape;

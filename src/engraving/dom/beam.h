@@ -136,6 +136,8 @@ public:
     void setMinMove(int val) { m_minCRMove = val; }
     int maxCRMove() const override { return m_maxCRMove; }
     void setMaxMove(int val) { m_maxCRMove = val; }
+    bool isValidCrossStaffIdx(int c) const override;
+    bool defaultCrossStaffUp() const override;
 
     void addSkyline(Skyline&);
 
@@ -175,6 +177,11 @@ public:
     const Chord* findChordWithCustomStemDirection() const;
 
     const BeamSegment* topLevelSegmentForElement(const ChordRest* element) const;
+    void setDefaultCrossStaffUp(bool val)
+    {
+        m_defaultCrossStaffUp = val;
+        m_hasDefaultCrossStaffUp = true;
+    }
 
 private:
 
@@ -195,6 +202,8 @@ private:
     bool m_isGrace = false;
     bool m_cross = false;
     bool m_fullCross = false;
+    bool m_defaultCrossStaffUp = false;
+    bool m_hasDefaultCrossStaffUp = false;
 
     double m_growLeft = 1.0;               // define "feather" beams
     double m_growRight = 1.0;

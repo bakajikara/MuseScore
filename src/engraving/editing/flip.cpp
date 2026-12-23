@@ -114,13 +114,27 @@ void Flip::flip(Transaction& tx, Score* score)
             Beam* beam = toBeam(e);
             flipOnce(beam, [beam]() {
                 if (beam->cross()) {
-                    int newCrossStaffMove = beam->crossStaffMove() + 1;
-                    if (beam->acceptCrossStaffMove(newCrossStaffMove)) {
-                        beam->undoChangeProperty(Pid::BEAM_CROSS_STAFF_MOVE, newCrossStaffMove);
-                    } else {
-                        beam->undoChangeProperty(Pid::BEAM_CROSS_STAFF_MOVE,
-                                                 beam->minCRMove() - beam->defaultCrossStaffIdx());
+                    const int curIdx = beam->crossStaffIdx();
+                    const int minC = beam->minCRMove();
+                    const int maxC = beam->maxCRMove() + 1;
+                    int nextIdx = minC;
+                    bool foundNext = false;
+                    for (int c = curIdx + 1; c <= maxC; ++c) {
+                        if (beam->isValidCrossStaffIdx(c)) {
+                            nextIdx = c;
+                            foundNext = true;
+                            break;
+                        }
                     }
+                    if (!foundNext) {
+                        for (int c = minC; c <= curIdx; ++c) {
+                            if (beam->isValidCrossStaffIdx(c)) {
+                                nextIdx = c;
+                                break;
+                            }
+                        }
+                    }
+                    beam->undoChangeProperty(Pid::BEAM_CROSS_STAFF_MOVE, nextIdx - beam->defaultCrossStaffIdx());
                 } else {
                     DirectionV dir = beam->up() ? DirectionV::DOWN : DirectionV::UP;
                     beam->undoChangeProperty(Pid::STEM_DIRECTION, dir);

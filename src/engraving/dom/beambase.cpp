@@ -106,21 +106,72 @@ PropertyValue BeamBase::propertyDefault(Pid propertyId) const
     }
 }
 
+bool BeamBase::isValidCrossStaffIdx(int c) const
+{
+    return c >= minCRMove() && c <= maxCRMove() + 1;
+}
+
 int BeamBase::crossStaffIdx() const
 {
-    return defaultCrossStaffIdx() + _crossStaffMove;
+    const int defIdx = defaultCrossStaffIdx();
+    const int raw = defIdx + _crossStaffMove;
+    if (isValidCrossStaffIdx(raw)) {
+        return raw;
+    }
+
+    int best = defIdx;
+    int bestDist = std::numeric_limits<int>::max();
+    const int minC = minCRMove();
+    const int maxC = maxCRMove() + 1;
+    for (int c = minC; c <= maxC; ++c) {
+        if (!isValidCrossStaffIdx(c)) {
+            continue;
+        }
+        const int dist = std::abs(c - raw);
+        if (dist < bestDist || (dist == bestDist && std::abs(c - defIdx) < std::abs(best - defIdx))) {
+            bestDist = dist;
+            best = c;
+        }
+    }
+    return best;
 }
 
 int BeamBase::defaultCrossStaffIdx() const
 {
-    double average = 0.5 * (static_cast<double>(minCRMove()) + static_cast<double>(maxCRMove()));
-    return std::ceil(average);
+    const int minM = minCRMove();
+    const int maxM = maxCRMove();
+    const int targetBetween = static_cast<int>(std::ceil(0.5 * (static_cast<double>(minM) + static_cast<double>(maxM))));
+
+    int bestBetween = 0;
+    int bestDist = std::numeric_limits<int>::max();
+    bool foundBetween = false;
+    for (int c = minM + 1; c <= maxM; ++c) {
+        if (!isValidCrossStaffIdx(c)) {
+            continue;
+        }
+        const int dist = std::abs(c - targetBetween);
+        if (!foundBetween || dist < bestDist) {
+            foundBetween = true;
+            bestDist = dist;
+            bestBetween = c;
+        }
+    }
+    if (foundBetween) {
+        return bestBetween;
+    }
+
+    if (maxM > 0 && minM >= 0) {
+        return minM;
+    }
+    if (minM < 0 && maxM <= 0) {
+        return maxM + 1;
+    }
+    return defaultCrossStaffUp() ? minM : maxM + 1;
 }
 
 bool BeamBase::acceptCrossStaffMove(int move) const
 {
-    int newCrossStaffIdx = defaultCrossStaffIdx() + move;
-    return newCrossStaffIdx >= minCRMove() && newCrossStaffIdx <= maxCRMove() + 1;
+    return isValidCrossStaffIdx(defaultCrossStaffIdx() + move);
 }
 
 bool BeamBase::userModified() const

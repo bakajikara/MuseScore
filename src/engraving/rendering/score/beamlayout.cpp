@@ -215,12 +215,15 @@ void BeamLayout::layout1(Beam* item, LayoutContext& ctx)
         if (cr->isChord()) {
             Chord* chord = toChord(cr);
             staffIdx = chord->vStaffIdx();
-            int i = chord->staffMove();
-            item->setMinMove(std::min(item->minCRMove(), i));
-            item->setMaxMove(std::max(item->maxCRMove(), i));
+            item->setMinMove(std::min(item->minCRMove(), chord->minNoteStaffMove()));
+            item->setMaxMove(std::max(item->maxCRMove(), chord->maxNoteStaffMove()));
 
-            for (int distance : chord->noteDistances()) {
-                item->notePositions().push_back(BeamBase::NotePosition(distance, cr->vStaffIdx()));
+            const std::vector<int> distances = chord->noteDistances();
+            for (size_t idx = 0; idx < distances.size(); ++idx) {
+                const staff_idx_t noteStaffIdx = idx < chord->notes().size()
+                                                 ? chord->notes().at(idx)->vStaffIdx()
+                                                 : cr->vStaffIdx();
+                item->notePositions().push_back(BeamBase::NotePosition(distances[idx], noteStaffIdx));
             }
         }
     }
@@ -239,6 +242,13 @@ void BeamLayout::layout1(Beam* item, LayoutContext& ctx)
     ChordRest* firstNote = item->elements().front();
     Measure* measure = firstNote->measure();
     bool hasMultipleVoices = measure->hasVoices(firstNote->staffIdx(), item->tick(), item->ticks());
+    if (!item->notePositions().empty()) {
+        int sum = 0;
+        for (const BeamBase::NotePosition& pos : item->notePositions()) {
+            sum += pos.line;
+        }
+        item->setDefaultCrossStaffUp(sum > 0);
+    }
     if (computeUpForMovedCross(item)) {
     } else if (item->direction() != DirectionV::AUTO) {
         item->setUp(item->direction() == DirectionV::UP);
@@ -295,11 +305,8 @@ void BeamLayout::layout1(Beam* item, LayoutContext& ctx)
         bool prevUp = cr->up();
         ChordLayout::computeUp(cr, ctx);
         if (cr->isChord() && cr->up() != prevUp) {
-            ChordLayout::layoutChords1(ctx, cr->segment(), cr->staffIdx());
-            cr->segment()->createShape(cr->staffIdx());
-            if (toChord(cr)->isGrace()) {
-                ChordLayout::layoutStem(toChord(cr), ctx);
-            }
+            ChordLayout::layoutStem(toChord(cr), ctx);
+            ChordLayout::relayoutChordAfterStemFlip(toChord(cr), ctx);
         }
     }
 }
@@ -979,11 +986,12 @@ void BeamLayout::verticalAdjustBeamedRests(Rest* rest, Beam* beam, LayoutContext
 
 void BeamLayout::checkCrossPosAndStemConsistency(Beam* beam, LayoutContext& ctx)
 {
-    if (!beam->cross() || !beam->userModified()) {
+    if ((!beam->cross() && !hasCrossStaffChord(beam)) || !beam->userModified()) {
         return;
     }
 
-    int correctCrossStaffIdx = 0;
+    int minAllowed = beam->minCRMove();
+    int maxAllowed = beam->maxCRMove() + 1;
     bool inconsistencyFound = false;
 
     for (ChordRest* cr : beam->elements()) {
@@ -996,22 +1004,47 @@ void BeamLayout::checkCrossPosAndStemConsistency(Beam* beam, LayoutContext& ctx)
         if (actualUp != currentUp) {
             inconsistencyFound = true;
             chord->setUp(actualUp);
-            ChordLayout::layoutChords1(ctx, chord->segment(), chord->staffIdx());
-            chord->segment()->createShape(chord->staffIdx());
+            ChordLayout::relayoutChordAfterStemFlip(chord, ctx);
         }
         if (actualUp) {
-            correctCrossStaffIdx = std::min(correctCrossStaffIdx, chord->staffMove());
+            maxAllowed = std::min(maxAllowed, chord->minNoteStaffMove());
         } else {
-            correctCrossStaffIdx = std::max(correctCrossStaffIdx, chord->staffMove() + 1);
+            minAllowed = std::max(minAllowed, chord->maxNoteStaffMove() + 1);
         }
     }
 
     int beamCrossStaffIdx = beam->crossStaffIdx();
+    int correctCrossStaffIdx = beamCrossStaffIdx;
+    if (minAllowed <= maxAllowed) {
+        int bestDist = std::numeric_limits<int>::max();
+        for (int c = minAllowed; c <= maxAllowed; ++c) {
+            if (!beam->isValidCrossStaffIdx(c)) {
+                continue;
+            }
+            const int dist = std::abs(c - beamCrossStaffIdx);
+            if (dist < bestDist) {
+                bestDist = dist;
+                correctCrossStaffIdx = c;
+            }
+        }
+    } else {
+        const int target = (minAllowed + maxAllowed) / 2;
+        int bestDist = std::numeric_limits<int>::max();
+        for (int c = beam->minCRMove(); c <= beam->maxCRMove() + 1; ++c) {
+            if (!beam->isValidCrossStaffIdx(c)) {
+                continue;
+            }
+            const int dist = std::abs(c - target);
+            if (dist < bestDist) {
+                bestDist = dist;
+                correctCrossStaffIdx = c;
+            }
+        }
+    }
+
     if (beamCrossStaffIdx != correctCrossStaffIdx) {
         inconsistencyFound = true;
-        int curCrossStaffMove = beam->crossStaffMove();
-        int diff = correctCrossStaffIdx - beamCrossStaffIdx;
-        beam->setProperty(Pid::BEAM_CROSS_STAFF_MOVE, curCrossStaffMove + diff);
+        beam->setProperty(Pid::BEAM_CROSS_STAFF_MOVE, correctCrossStaffIdx - beam->defaultCrossStaffIdx());
     }
 
     if (inconsistencyFound) {

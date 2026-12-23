@@ -1400,6 +1400,36 @@ void ChordLayout::updateCrossStaffChordAfterStemLayout(Chord* item, const Layout
     }
 }
 
+void ChordLayout::relayoutChordAfterStemFlip(Chord* chord, LayoutContext& ctx)
+{
+    if (!chord || !chord->segment()) {
+        return;
+    }
+
+    Segment* seg = chord->segment();
+    if (chord->hasCrossStaffNotes()) {
+        const staff_idx_t minStaff = chord->minVStaffIdx();
+        const staff_idx_t maxStaff = chord->maxVStaffIdx();
+        for (staff_idx_t stIdx = minStaff; stIdx <= maxStaff; ++stIdx) {
+            if (chord->hasNotesOnStaff(stIdx)) {
+                layoutChords1(ctx, seg, stIdx);
+            }
+            seg->createShape(stIdx);
+        }
+        const staff_idx_t chordStaff = chord->vStaffIdx();
+        if (chordStaff < minStaff || chordStaff > maxStaff) {
+            seg->createShape(chordStaff);
+        }
+    } else {
+        layoutChords1(ctx, seg, chord->vStaffIdx());
+        seg->createShape(chord->vStaffIdx());
+    }
+    if (chord->isGrace()) {
+        const bool crossDelta = chord->stem() && chord->stem()->ldata()->crossStaffLaidOut;
+        layoutStem(chord, ctx, crossDelta);
+    }
+}
+
 bool ChordLayout::computeUpBeamCase(const Chord* item, Beam* beam)
 {
     if (beam->cross()) {
@@ -1618,8 +1648,13 @@ bool ChordLayout::isChordPosBelowBeam(const Chord* item, Beam* beam)
 {
     assert(!beam->beamFragments().empty());
 
-    Note* baseNote = item->up() ? item->downNote() : item->upNote();
-    double noteY = baseNote->pagePos().y();
+    double noteY = 0.0;
+    if (item->hasCrossStaffNotes()) {
+        noteY = 0.5 * (item->upNote()->pagePos().y() + item->downNote()->pagePos().y());
+    } else {
+        Note* baseNote = item->up() ? item->downNote() : item->upNote();
+        noteY = baseNote->pagePos().y();
+    }
 
     PointF startAnchor = beam->startAnchor();
     PointF endAnchor = beam->endAnchor();
@@ -1650,8 +1685,13 @@ bool ChordLayout::isChordPosBelowTrem(const Chord* item, TremoloTwoChord* trem)
     if (!item || !trem || !trem->ldata()->isValid()) {
         return true;
     }
-    Note* baseNote = item->up() ? item->downNote() : item->upNote();
-    double noteY = baseNote->pagePos().y();
+    double noteY = 0.0;
+    if (item->hasCrossStaffNotes()) {
+        noteY = 0.5 * (item->upNote()->pagePos().y() + item->downNote()->pagePos().y());
+    } else {
+        Note* baseNote = item->up() ? item->downNote() : item->upNote();
+        noteY = baseNote->pagePos().y();
+    }
 
     PointF startAnchor = trem->startAnchor();
     PointF endAnchor = trem->endAnchor();

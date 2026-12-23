@@ -97,6 +97,7 @@ public:
     static void layoutStem(Chord* item, const LayoutContext& ctx, bool applyCrossStaffDelta = false);
     static void layoutCrossStaffStem(Chord* item, const LayoutContext& ctx);
     static void updateCrossStaffChordAfterStemLayout(Chord* item, const LayoutContext& ctx);
+    static void relayoutChordAfterStemFlip(Chord* chord, LayoutContext& ctx);
 
     static void computeUp(const Chord* item, ChordRest::LayoutData* ldata, const LayoutContext& ctx);
     static void computeUp(ChordRest* item, const LayoutContext& ctx);
