@@ -2229,8 +2229,6 @@ void ChordLayout::skipAccidentals(Segment* segment, track_idx_t startTrack, trac
 ChordPosInfo ChordLayout::calculateChordPosInfo(Segment* segment, staff_idx_t staffIdx, track_idx_t partStartTrack,
                                                 track_idx_t partEndTrack, LayoutContext& ctx)
 {
-    const Staff* staff = ctx.dom().staff(staffIdx);
-
     ChordPosInfo posInfo = ChordPosInfo();
 
     for (track_idx_t track = partStartTrack; track < partEndTrack; ++track) {
@@ -2252,8 +2250,26 @@ ChordPosInfo ChordLayout::calculateChordPosInfo(Segment* segment, staff_idx_t st
                 if (c->isGraceBefore()) {
                     hasGraceBefore = true;
                 }
-                layoutChords2(c->notes(), c->up(), ctx);     // layout grace note noteheads
-                layoutChords3({ c }, c->notes(), staff, ctx);     // layout grace note chords
+                if (c->hasCrossStaffNotes()) {
+                    const staff_idx_t minStaff = c->minVStaffIdx();
+                    const staff_idx_t maxStaff = c->maxVStaffIdx();
+                    for (staff_idx_t graceStaffIdx = minStaff; graceStaffIdx <= maxStaff; ++graceStaffIdx) {
+                        if (!c->hasNotesOnStaff(graceStaffIdx)) {
+                            continue;
+                        }
+                        std::vector<Note*> staffNotes;
+                        for (Note* n : c->notes()) {
+                            if (n->vStaffIdx() == graceStaffIdx) {
+                                staffNotes.push_back(n);
+                            }
+                        }
+                        layoutChords2(staffNotes, c->up(), ctx);
+                        layoutChords3({ c }, staffNotes, ctx.dom().staff(graceStaffIdx), ctx);
+                    }
+                } else {
+                    layoutChords2(c->notes(), c->up(), ctx);     // layout grace note noteheads
+                    layoutChords3({ c }, c->notes(), ctx.dom().staff(c->vStaffIdx()), ctx);     // layout grace note chords
+                }
             }
         }
         auto appendChordNotes = [chord, staffIdx, hasCross](std::vector<Note*>& target) {
@@ -4144,7 +4160,7 @@ void ChordLayout::fillShape(const Chord* item, ChordRest::LayoutData* ldata)
         }
     }
 
-    if (stemSlash && stemSlash->addToSkyline()) {
+    if (stemSlash && stemSlash->addToSkyline() && (!hasCross || endStaffIdx == chordStaffIdx)) {
         shape.add(stemSlash->shape().translate(stemSlash->pos()));
     }
 
@@ -4269,11 +4285,12 @@ Shape ChordLayout::shapeForStaff(const Chord* item, staff_idx_t staffIdx)
     }
 
     const Note* endNote = item->notes().empty() ? nullptr : (item->up() ? item->upNote() : item->downNote());
-    if (endNote && endNote->vStaffIdx() == staffIdx) {
-        const Stem* stem = item->stem();
-        const Hook* hook = item->hook();
-        if (stem && stem->addToSkyline() && stem->ldata()->isSetShape()) {
-            const RectF stemBbox = stem->shape().bbox().translated(stem->pos());
+    const Stem* stem = item->stem();
+    if (stem && stem->addToSkyline() && stem->ldata()->isSetShape()) {
+        const RectF stemBbox = stem->shape().bbox().translated(stem->pos());
+        if (endNote && endNote->vStaffIdx() == staffIdx) {
+            const Hook* hook = item->hook();
+            const StemSlash* stemSlash = item->stemSlash();
             const bool crossLaidOut = stem->ldata()->crossStaffLaidOut;
             const double yDelta = crossLaidOut ? stem->ldata()->crossStaffEndYDelta : 0.0;
             const double noteY = endNote->pos().y();
@@ -4288,6 +4305,12 @@ Shape ChordLayout::shapeForStaff(const Chord* item, staff_idx_t staffIdx)
                                        ? (hook->pos() - PointF(0.0, yDelta))
                                        : hook->pos();
                 shape.add(hook->shape().translate(hookPos));
+            }
+            if (stemSlash && stemSlash->addToSkyline() && stemSlash->ldata()->isSetShape()) {
+                const PointF slashPos = crossLaidOut
+                                        ? (stemSlash->pos() - PointF(0.0, yDelta))
+                                        : stemSlash->pos();
+                shape.add(stemSlash->shape().translate(slashPos));
             }
         }
         addPiercingStemStripToShape(shape, item, stem, stemBbox, staffIdx);

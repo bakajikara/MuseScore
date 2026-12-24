@@ -2809,7 +2809,15 @@ void TLayout::layoutGraceNotesGroup(GraceNotesGroup* item, LayoutContext& ctx)
     }
 
     LAYOUT_CALL_ITEM(item);
+    bool hasAnyCrossStaffGrace = false;
+    for (const Chord* grace : *item) {
+        if (grace->hasCrossStaffNotes()) {
+            hasAnyCrossStaffGrace = true;
+            break;
+        }
+    }
     Shape _shape;
+    std::map<staff_idx_t, Shape> staffShapes;
     for (size_t i = item->size() - 1; i != muse::nidx; --i) {
         Chord* grace = item->at(i);
         Shape graceShape = grace->shape();
@@ -2822,6 +2830,29 @@ void TLayout::layoutGraceNotesGroup(GraceNotesGroup* item, LayoutContext& ctx)
         });
         double offset;
         offset = -std::max(HorizontalSpacing::minHorizontalDistance(graceShape, groupShape, grace->spatium()), 0.0);
+        auto chordTouchesStaff = [](const Chord* ch, staff_idx_t st) {
+            return ch->hasNotesOnStaff(st)
+                   || (ch->hasCrossStaffNotes() && ch->stem() && st > ch->minVStaffIdx() && st < ch->maxVStaffIdx());
+        };
+        if (hasAnyCrossStaffGrace) {
+            const staff_idx_t minStaff = grace->minVStaffIdx();
+            const staff_idx_t maxStaff = grace->maxVStaffIdx();
+            for (staff_idx_t targetStaff = minStaff; targetStaff <= maxStaff; ++targetStaff) {
+                if (!chordTouchesStaff(grace, targetStaff)) {
+                    continue;
+                }
+                auto it = staffShapes.find(targetStaff);
+                if (it != staffShapes.end() && !it->second.empty()) {
+                    Shape targetGraceShape = grace->hasCrossStaffNotes()
+                                             ? ChordLayout::shapeForStaff(grace, targetStaff)
+                                             : grace->shape();
+                    double staffOffset = -std::max(
+                        HorizontalSpacing::minHorizontalDistance(targetGraceShape, it->second, grace->spatium()),
+                        0.0);
+                    offset = std::min(offset, staffOffset);
+                }
+            }
+        }
         // Adjust spacing for cross-beam situations
         if (i < item->size() - 1 && grace->stem()) {
             Chord* prevGrace = item->at(i + 1);
@@ -2835,12 +2866,29 @@ void TLayout::layoutGraceNotesGroup(GraceNotesGroup* item, LayoutContext& ctx)
             }
         }
         _shape.add(graceShape.translate(PointF(offset, 0.0)));
+        if (hasAnyCrossStaffGrace) {
+            const staff_idx_t minStaff = grace->minVStaffIdx();
+            const staff_idx_t maxStaff = grace->maxVStaffIdx();
+            for (staff_idx_t targetStaff = minStaff; targetStaff <= maxStaff; ++targetStaff) {
+                if (!chordTouchesStaff(grace, targetStaff)) {
+                    continue;
+                }
+                Shape targetGraceShape = grace->hasCrossStaffNotes()
+                                         ? ChordLayout::shapeForStaff(grace, targetStaff)
+                                         : grace->shape();
+                staffShapes[targetStaff].add(targetGraceShape.translate(PointF(offset, 0.0)));
+            }
+        }
         double xpos = offset - item->parent()->rxoffset() - item->parent()->ldata()->pos().x();
         grace->setPos(xpos, 0.0);
     }
 
     const Segment* appendedSeg = item->appendedSegment();
     Chord* parentChord = toChord(item->parent());
+    auto chordTouchesStaff = [](const Chord* ch, staff_idx_t st) {
+        return ch->hasNotesOnStaff(st)
+               || (ch->hasCrossStaffNotes() && ch->stem() && st > ch->minVStaffIdx() && st < ch->maxVStaffIdx());
+    };
     Shape staffShape = appendedSeg->staffShape(parentChord->staffIdx());
     bool isTabStaff = parentChord->staffType() && parentChord->staffType()->isTabStaff();
     if (isTabStaff) {
@@ -2852,20 +2900,67 @@ void TLayout::layoutGraceNotesGroup(GraceNotesGroup* item, LayoutContext& ctx)
     double _shapeSpatium = HorizontalSpacing::shapeSpatium(_shape);
     double xPos = -HorizontalSpacing::minHorizontalDistance(_shape, staffShape, _shapeSpatium);
 
-    // If the parent chord is cross-staff, also check against shape in the other staff and take the minimum
-    if (item->parent()->staffMove() != 0) {
+    // If the parent chord is cross-staff, also check against shape in the other staff(s) and take the minimum
+    if (parentChord->hasCrossStaffNotes()) {
+        const staff_idx_t minStaff = parentChord->minVStaffIdx();
+        const staff_idx_t maxStaff = parentChord->maxVStaffIdx();
+        for (staff_idx_t targetStaff = minStaff; targetStaff <= maxStaff; ++targetStaff) {
+            if (targetStaff == parentChord->staffIdx() || !chordTouchesStaff(parentChord, targetStaff)) {
+                continue;
+            }
+            Shape targetGraceShape;
+            for (const Chord* grace : *item) {
+                if (chordTouchesStaff(grace, targetStaff)) {
+                    const double graceOffset = grace->pos().x() + parentChord->rxoffset() + parentChord->ldata()->pos().x();
+                    targetGraceShape.add(ChordLayout::shapeForStaff(grace, targetStaff).translate(PointF(graceOffset, 0.0)));
+                }
+            }
+            const Shape& cmpShape = targetGraceShape.empty() ? _shape : targetGraceShape;
+            double xPosCross = -HorizontalSpacing::minHorizontalDistance(cmpShape,
+                                                                         appendedSeg->staffShape(targetStaff),
+                                                                         _shapeSpatium);
+            xPos = std::min(xPos, xPosCross);
+        }
+    } else if (item->parent()->staffMove() != 0) {
         double xPosCross = -HorizontalSpacing::minHorizontalDistance(_shape,
                                                                      appendedSeg->staffShape(item->parent()->vStaffIdx()),
                                                                      _shapeSpatium);
         xPos = std::min(xPos, xPosCross);
     }
-    // Same if the grace note itself is cross-staff
+    // Same if any grace note itself is cross-staff
     Chord* firstGN = item->back();
-    if (firstGN->staffMove() != 0) {
-        double xPosCross = -HorizontalSpacing::minHorizontalDistance(_shape,
-                                                                     appendedSeg->staffShape(firstGN->vStaffIdx()),
-                                                                     _shapeSpatium);
-        xPos = std::min(xPos, xPosCross);
+    std::set<staff_idx_t> graceCrossStaves;
+    for (const Chord* grace : *item) {
+        if (grace->hasCrossStaffNotes()) {
+            const staff_idx_t minStaff = grace->minVStaffIdx();
+            const staff_idx_t maxStaff = grace->maxVStaffIdx();
+            for (staff_idx_t targetStaff = minStaff; targetStaff <= maxStaff; ++targetStaff) {
+                if (targetStaff != parentChord->staffIdx() && chordTouchesStaff(grace, targetStaff)) {
+                    graceCrossStaves.insert(targetStaff);
+                }
+            }
+        } else if (grace->staffMove() != 0 && grace->vStaffIdx() != parentChord->staffIdx()) {
+            graceCrossStaves.insert(grace->vStaffIdx());
+        }
+    }
+    for (staff_idx_t targetStaff : graceCrossStaves) {
+        Shape targetGraceShape;
+        for (const Chord* grace : *item) {
+            if (!chordTouchesStaff(grace, targetStaff)) {
+                continue;
+            }
+            const double graceOffset = grace->pos().x() + parentChord->rxoffset() + parentChord->ldata()->pos().x();
+            Shape gShape = grace->hasCrossStaffNotes()
+                           ? ChordLayout::shapeForStaff(grace, targetStaff)
+                           : grace->shape();
+            targetGraceShape.add(gShape.translate(PointF(graceOffset, 0.0)));
+        }
+        if (!targetGraceShape.empty()) {
+            double xPosCross = -HorizontalSpacing::minHorizontalDistance(targetGraceShape,
+                                                                         appendedSeg->staffShape(targetStaff),
+                                                                         _shapeSpatium);
+            xPos = std::min(xPos, xPosCross);
+        }
     }
     // Safety net in case the shape checks don't succeed
     xPos = std::min(xPos, -double(ctx.conf().styleAbsolute(Sid::graceToMainNoteDist) + firstGN->notes().front()->headWidth() / 2));

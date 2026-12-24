@@ -2749,14 +2749,29 @@ void Segment::createShape(staff_idx_t staffIdx)
         }
     }
 
-    for (track_idx_t track = strack; track < etrack; ++track) {
-        if (!m_preAppendedItems[track]) {
+    for (track_idx_t track = 0; track < m_preAppendedItems.size(); ++track) {
+        EngravingItem* item = m_preAppendedItems[track];
+        if (!item) {
             continue;
         }
-        EngravingItem* item = m_preAppendedItems[track];
         if (item->isGraceNotesGroup()) {
-            toGraceNotesGroup(item)->addToShape();
-        } else {
+            const GraceNotesGroup* gng = toGraceNotesGroup(item);
+            const StaffLines* sl = measure() && staffIdx < measure()->mstaves().size()
+                                   ? measure()->staffLines(staffIdx)
+                                   : nullptr;
+            const PointF targetStaffOffset = sl ? sl->pos() : PointF();
+            for (const Chord* grace : *gng) {
+                if (grace->hasCrossStaffNotes()) {
+                    const bool piercedByStem = grace->stem()
+                                               && staffIdx > grace->minVStaffIdx() && staffIdx < grace->maxVStaffIdx();
+                    if (grace->hasNotesOnStaff(staffIdx) || piercedByStem) {
+                        s.add(rendering::score::ChordLayout::shapeForStaff(grace, staffIdx).translate(grace->pos() + targetStaffOffset));
+                    }
+                } else if (staffIdx == grace->staffIdx() || staffIdx == grace->vStaffIdx()) {
+                    s.add(grace->shape(LD_ACCESS::PASS).translate(grace->pos() + grace->staffOffset()));
+                }
+            }
+        } else if (track >= strack && track < etrack) {
             Shape& shape = m_shapes[item->vStaffIdx()];
             shape.add(item->shape().translate(item->pos() + item->staffOffset()));
         }

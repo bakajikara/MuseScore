@@ -1769,13 +1769,24 @@ void SystemLayout::createSkylines(const ElementsToLayout& elementsToLayout, Layo
                         }
                         if (e->isChord()) {
                             Chord* chord = toChord(e);
-                            if (chord->hasCrossStaffNotes() && chord->vStaffIdx() != staffIdx) {
-                                if (chord->hasNotesOnStaff(staffIdx) && chord->addToSkyline()) {
-                                    const Staff* dstStaff = ctx.dom().staff(staffIdx);
-                                    const StaffType* dstSt = dstStaff ? dstStaff->staffType(s.tick()) : nullptr;
-                                    const PointF dstOffset(0.0, dstSt ? dstSt->yoffset().val() * chord->spatium() : 0.0);
+                            if (chord->vStaffIdx() != staffIdx) {
+                                const Staff* dstStaff = ctx.dom().staff(staffIdx);
+                                const StaffType* dstSt = dstStaff ? dstStaff->staffType(s.tick()) : nullptr;
+                                const PointF dstOffset(0.0, dstSt ? dstSt->yoffset().val() * chord->spatium() : 0.0);
+                                if (chord->hasCrossStaffNotes() && chord->hasNotesOnStaff(staffIdx) && chord->addToSkyline()) {
                                     Shape dstShape = ChordLayout::shapeForStaff(chord, staffIdx);
                                     skyline.add(dstShape.translate(chord->pos() + p + dstOffset));
+                                }
+                                for (Chord* grace : chord->graceNotes()) {
+                                    if (!grace->addToSkyline() || !grace->hasNotesOnStaff(staffIdx)) {
+                                        continue;
+                                    }
+                                    if (grace->hasCrossStaffNotes() || grace->vStaffIdx() == staffIdx) {
+                                        Shape graceShape = grace->hasCrossStaffNotes()
+                                                           ? ChordLayout::shapeForStaff(grace, staffIdx)
+                                                           : grace->shape();
+                                        skyline.add(graceShape.translate(grace->pos() + p + dstOffset));
+                                    }
                                 }
                                 continue;
                             }
@@ -1794,12 +1805,33 @@ void SystemLayout::createSkylines(const ElementsToLayout& elementsToLayout, Layo
                                 Chord* chord = toChord(e);
                                 GraceNotesGroup& graceBefore = chord->graceNotesBefore();
                                 GraceNotesGroup& graceAfter = chord->graceNotesAfter();
-                                if (!graceBefore.empty()) {
-                                    skyline.add(graceBefore.shape().translate(graceBefore.pos() + p + offset));
-                                }
-                                if (!graceAfter.empty()) {
-                                    skyline.add(graceAfter.shape().translate(graceAfter.pos() + p + offset));
-                                }
+                                auto addGraceGroupToSkyline = [&](const GraceNotesGroup& group) {
+                                    if (group.empty()) {
+                                        return;
+                                    }
+                                    bool needsPerGraceStaff = false;
+                                    for (const Chord* grace : group) {
+                                        if (grace->hasCrossStaffNotes() || grace->vStaffIdx() != staffIdx) {
+                                            needsPerGraceStaff = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!needsPerGraceStaff) {
+                                        skyline.add(group.shape().translate(group.pos() + p + offset));
+                                        return;
+                                    }
+                                    for (const Chord* grace : group) {
+                                        if (!grace->addToSkyline() || !grace->hasNotesOnStaff(staffIdx)) {
+                                            continue;
+                                        }
+                                        Shape graceShape = grace->hasCrossStaffNotes()
+                                                           ? ChordLayout::shapeForStaff(grace, staffIdx)
+                                                           : grace->shape();
+                                        skyline.add(graceShape.translate(grace->pos() + p + offset));
+                                    }
+                                };
+                                addGraceGroupToSkyline(graceBefore);
+                                addGraceGroupToSkyline(graceAfter);
 
                                 // If present, add ornament cue note to skyline
                                 Ornament* ornament = chord->findOrnament();

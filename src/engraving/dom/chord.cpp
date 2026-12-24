@@ -74,6 +74,8 @@
 #include "accessibility/accessibleitem.h"
 #endif
 
+#include "rendering/score/chordlayout.h"
+
 #include "log.h"
 
 using namespace mu::engraving;
@@ -3021,15 +3023,32 @@ void GraceNotesGroup::setPos(double x, double y)
 void GraceNotesGroup::addToShape()
 {
     for (Chord* grace : *this) {
-        const PointF yOffset = grace->staffOffset();
-        staff_idx_t staffIdx = grace->staffIdx();
-        staff_idx_t vStaffIdx = grace->vStaffIdx();
-        Shape& s = _appendedSegment->staffShape(staffIdx);
-        s.add(grace->shape(LD_ACCESS::PASS).translate(grace->pos() + yOffset));
-        if (vStaffIdx != staffIdx) {
-            // Cross-staff grace notes add their shape to both the origin and the destination staff
-            Shape& s2 = _appendedSegment->staffShape(vStaffIdx);
-            s2.add(grace->shape().translate(grace->pos() + yOffset));
+        if (grace->hasCrossStaffNotes()) {
+            const staff_idx_t minStaff = grace->minVStaffIdx();
+            const staff_idx_t maxStaff = grace->maxVStaffIdx();
+            for (staff_idx_t targetStaff = minStaff; targetStaff <= maxStaff; ++targetStaff) {
+                const bool piercedByStem = grace->stem() && targetStaff > minStaff && targetStaff < maxStaff;
+                if (!grace->hasNotesOnStaff(targetStaff) && !piercedByStem) {
+                    continue;
+                }
+                const StaffLines* sl = _appendedSegment->measure() && targetStaff < _appendedSegment->measure()->mstaves().size()
+                                       ? _appendedSegment->measure()->staffLines(targetStaff)
+                                       : nullptr;
+                const PointF targetOffset = sl ? sl->pos() : PointF();
+                Shape& s = _appendedSegment->staffShape(targetStaff);
+                s.add(rendering::score::ChordLayout::shapeForStaff(grace, targetStaff).translate(grace->pos() + targetOffset));
+            }
+        } else {
+            const PointF yOffset = grace->staffOffset();
+            const staff_idx_t staffIdx = grace->staffIdx();
+            const staff_idx_t vStaffIdx = grace->vStaffIdx();
+            Shape& s = _appendedSegment->staffShape(staffIdx);
+            s.add(grace->shape(LD_ACCESS::PASS).translate(grace->pos() + yOffset));
+            if (vStaffIdx != staffIdx) {
+                // Cross-staff grace notes add their shape to both the origin and the destination staff
+                Shape& s2 = _appendedSegment->staffShape(vStaffIdx);
+                s2.add(grace->shape().translate(grace->pos() + yOffset));
+            }
         }
     }
 }

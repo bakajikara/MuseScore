@@ -359,6 +359,15 @@ void MeasureLayout::updateGraceNotes(Measure* measure, LayoutContext& ctx)
                 for (Chord* grace : *toGraceNotesGroup(e)) {
                     stavesToReShape.insert(grace->staffIdx());
                     stavesToReShape.insert(grace->vStaffIdx());
+                    if (grace->hasCrossStaffNotes()) {
+                        for (staff_idx_t st = grace->minVStaffIdx(); st <= grace->maxVStaffIdx(); ++st) {
+                            stavesToReShape.insert(st);
+                        }
+                    } else {
+                        for (const Note* note : grace->notes()) {
+                            stavesToReShape.insert(note->vStaffIdx());
+                        }
+                    }
                 }
                 for (staff_idx_t staffToReshape : stavesToReShape) {
                     s.createShape(staffToReshape);
