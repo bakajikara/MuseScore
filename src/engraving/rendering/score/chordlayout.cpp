@@ -3638,11 +3638,9 @@ void ChordLayout::getNoteListForDots(Chord* c, std::vector<Note*>& topDownNotes,
     staff_idx_t partTopStaff = track2staff(partTrackRange.startTrack);
     staff_idx_t partBottomStaff = track2staff(partTrackRange.endTrack);
     track_idx_t startVoice = staffIdx * VOICES;
-    // Get the last track we need to check for cross staff notes.
-    // Either 1 stave away from the stave we are laying out or the bottom staff of the part
-    track_idx_t lastVoice = std::min(staffIdx + 2, partBottomStaff) * VOICES;
+    track_idx_t lastVoice = (staffIdx + 1) * VOICES;
 
-    // Check for cross staff notes on staff above without dots
+    // Check for cross staff notes on staves above without dots
     if (partTopStaff < staffIdx) {
         const track_idx_t upperStart = partTopStaff * VOICES;
         const track_idx_t upperEnd = staffIdx * VOICES;
@@ -3657,13 +3655,14 @@ void ChordLayout::getNoteListForDots(Chord* c, std::vector<Note*>& topDownNotes,
         }
     }
 
-    // Check for cross staff notes on stave below
+    // Check for cross staff notes on staves below
     if (partBottomStaff > staffIdx + 1) {
-        for (size_t i = (staffIdx + 1) * VOICES; i < lastVoice; ++i) {
+        const track_idx_t lowerEnd = partBottomStaff * VOICES;
+        for (size_t i = (staffIdx + 1) * VOICES; i < lowerEnd; ++i) {
             if (Chord* voiceChord = measure->findChord(c->tick(), i)) {
                 if (voiceChord->hasNotesOnStaff(staffIdx)) {
                     hasLowerCrossNotes = true;
-                    break;
+                    lastVoice = std::max(lastVoice, static_cast<track_idx_t>((track2staff(i) + 1) * VOICES));
                 }
             }
         }
@@ -3706,7 +3705,7 @@ void ChordLayout::getNoteListForDots(Chord* c, std::vector<Note*>& topDownNotes,
                     if (note->vStaffIdx() != staffIdx) {
                         continue;
                     }
-                    bool startFromTop = !((voiceChord->voice() & 1) && !voiceChord->up()) && note->staffMove() != -1;
+                    bool startFromTop = !((voiceChord->voice() & 1) && !voiceChord->up()) && note->staffMove() >= 0;
                     if (note->line() & 1) {
                         anchoredDots.push_back(note->line());
                     } else if (startFromTop) {

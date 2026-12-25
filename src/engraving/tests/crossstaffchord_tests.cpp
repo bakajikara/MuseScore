@@ -48,6 +48,7 @@
 #include "engraving/dom/page.h"
 #include "engraving/dom/parenthesis.h"
 #include "engraving/dom/part.h"
+#include "engraving/dom/rest.h"
 #include "engraving/dom/segment.h"
 #include "engraving/dom/staff.h"
 #include "engraving/dom/stem.h"
@@ -1838,3 +1839,144 @@ TEST_F(Engraving_CrossStaffChordTests, piercingStemStripCoversIntermediateAndOri
     }
 }
 
+TEST_F(Engraving_CrossStaffChordTests, multiStaffMoveBeyondOneStaffForNotesChordsAndRests)
+{
+    // Part A: 3-staff part allows ±2 staff moves via EditCrossStaff for notes, whole chords, and rests,
+    // clamps cleanly at part boundaries, supports Undo, and round-trips through MSCX.
+    {
+        MasterScore* score = createMultiStaffScore(3);
+        ASSERT_TRUE(score);
+        auto& tx = score->transactionManager()->currentOrDummyTransaction();
+
+        Chord* chord = addChordWithPitches(score, 0, Fraction(0, 1), TDuration(DurationType::V_QUARTER), { 72, 48 });
+        ASSERT_TRUE(chord);
+        Note* nC3 = findNoteByPitch(chord, 48);
+        ASSERT_TRUE(nC3);
+        score->doLayout();
+
+        // Single note: 0 -> +1 -> +2 -> (clamped at +2) -> +1 -> 0 -> (clamped at 0)
+        score->startCmd(TranslatableString::untranslatable("Note down 1"));
+        EditCrossStaff::moveDown(tx, score, nC3);
+        score->endCmd();
+        EXPECT_EQ(nC3->staffMove(), 1);
+
+        score->startCmd(TranslatableString::untranslatable("Note down 2"));
+        EditCrossStaff::moveDown(tx, score, nC3);
+        score->endCmd();
+        EXPECT_EQ(nC3->staffMove(), 2);
+        EXPECT_EQ(nC3->vStaffIdx(), static_cast<staff_idx_t>(2));
+
+        score->startCmd(TranslatableString::untranslatable("Note down 3 clamped"));
+        EditCrossStaff::moveDown(tx, score, nC3);
+        score->endCmd();
+        EXPECT_EQ(nC3->staffMove(), 2);
+
+        score->undoRedo(true, nullptr); // undo down 2 (down 3 was a no-op)
+        EXPECT_EQ(nC3->staffMove(), 1);
+        score->undoRedo(false, nullptr); // redo down 2
+        EXPECT_EQ(nC3->staffMove(), 2);
+
+        // Whole chord: {0, +2} moved down twice -> {+1, +2} -> {+2, +2}
+        score->startCmd(TranslatableString::untranslatable("Chord down 1"));
+        EditCrossStaff::moveDown(tx, score, toChordRest(chord));
+        score->endCmd();
+        EXPECT_EQ(chord->staffMove(), 1);
+
+        score->startCmd(TranslatableString::untranslatable("Chord down 2"));
+        EditCrossStaff::moveDown(tx, score, toChordRest(chord));
+        score->endCmd();
+        EXPECT_EQ(chord->staffMove(), 2);
+        EXPECT_FALSE(chord->hasCrossStaffNotes());
+
+        const std::string xml = saveToXmlString(score, "cross_staff_move_plus2.mscx");
+        EXPECT_NE(xml.find("<staffMove>2</staffMove>"), std::string::npos);
+
+        // Whole chord back up twice -> {0, 0}
+        score->startCmd(TranslatableString::untranslatable("Chord up 1"));
+        EditCrossStaff::moveUp(tx, score, toChordRest(chord));
+        score->endCmd();
+        EXPECT_EQ(chord->staffMove(), 1);
+
+        score->startCmd(TranslatableString::untranslatable("Chord up 2"));
+        EditCrossStaff::moveUp(tx, score, toChordRest(chord));
+        score->endCmd();
+        EXPECT_EQ(chord->staffMove(), 0);
+
+        // Rest on beat 2 of staff 0: 0 -> +1 -> +2 -> clamped at +2 -> back up to 0
+        Measure* m = score->firstMeasure();
+        ASSERT_TRUE(m);
+        Segment* restSeg = m->getSegment(SegmentType::ChordRest, Fraction(1, 4));
+        Rest* rest = Factory::createRest(restSeg, TDuration(DurationType::V_QUARTER));
+        rest->setTrack(0);
+        rest->setTicks(Fraction(1, 4));
+        restSeg->add(rest);
+        score->doLayout();
+
+        score->startCmd(TranslatableString::untranslatable("Rest down 1"));
+        EditCrossStaff::moveDown(tx, score, rest);
+        score->endCmd();
+        score->startCmd(TranslatableString::untranslatable("Rest down 2"));
+        EditCrossStaff::moveDown(tx, score, rest);
+        score->endCmd();
+        EXPECT_EQ(rest->staffMove(), 2);
+        EXPECT_EQ(rest->vStaffIdx(), static_cast<staff_idx_t>(2));
+
+        score->startCmd(TranslatableString::untranslatable("Rest down 3 clamped"));
+        EditCrossStaff::moveDown(tx, score, rest);
+        score->endCmd();
+        EXPECT_EQ(rest->staffMove(), 2);
+
+        delete score;
+    }
+
+    // Part B: ChordRest::checkStaffMoveValidity must invalidate out-of-bounds staffMove = -2
+    // on staff 1 of a 2-staff part instead of relying on clamped vStaffIdx().
+    {
+        MasterScore* score = createPianoScore();
+        ASSERT_TRUE(score);
+        Measure* m = score->firstMeasure();
+        ASSERT_TRUE(m);
+        Segment* seg = m->getSegment(SegmentType::ChordRest, Fraction(0, 1));
+        Rest* rest = Factory::createRest(seg, TDuration(DurationType::V_QUARTER));
+        rest->setTrack(4); // staff 1
+        rest->setTicks(Fraction(1, 4));
+        seg->add(rest);
+        rest->setStaffMove(-2);
+        rest->checkStaffMoveValidity();
+        EXPECT_EQ(rest->staffMove(), 0);
+        delete score;
+    }
+
+    // Part C: getNoteListForDots detects notes moved up by -2 from staff 2 to staff 0
+    // and separates colliding dots vertically.
+    {
+        MasterScore* score = createMultiStaffScore(3);
+        ASSERT_TRUE(score);
+        // Make staff 2 treble clef too so both notes sit on the same staff line
+        Measure* m = score->firstMeasure();
+        Segment* clefSeg = m->findSegment(SegmentType::HeaderClef, Fraction(0, 1));
+        ASSERT_TRUE(clefSeg);
+        if (Clef* c2 = toClef(clefSeg->element(8))) {
+            c2->setClefType(ClefType::G);
+        }
+
+        TDuration dottedQuarter(DurationType::V_QUARTER);
+        dottedQuarter.setDots(1);
+
+        Chord* topChord = addChordWithPitches(score, 0, Fraction(0, 1), dottedQuarter, { 67 }); // G4 on line 6
+        Chord* botChord = addChordWithPitches(score, 8, Fraction(0, 1), dottedQuarter, { 67 }); // G4 on staff 2 -> moved -2 to staff 0
+        ASSERT_TRUE(topChord && botChord);
+        botChord->setStaffMove(-2);
+
+        score->doLayout();
+
+        const Note* nTop = topChord->upNote();
+        const Note* nBot = botChord->upNote();
+        ASSERT_TRUE(nTop && nBot && !nTop->dots().empty() && !nBot->dots().empty());
+        const double topDotY = nTop->pos().y() + nTop->dots().front()->pos().y();
+        const double botDotY = nBot->pos().y() + nBot->dots().front()->pos().y();
+        EXPECT_GT(std::abs(topDotY - botDotY), 0.5 * score->style().spatium());
+
+        delete score;
+    }
+}

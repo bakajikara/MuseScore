@@ -52,18 +52,17 @@ void EditCrossStaff::moveUp(Transaction&, Score* score, ChordRest* cr)
 {
     Staff* staff  = cr->staff();
     Part* part    = staff->part();
-    staff_idx_t rstaff    = staff->rstaff();
+    const int rstaffInt = static_cast<int>(staff->rstaff());
+    const std::vector<Staff*>& staves = part->staves();
     if (cr->isChord() && toChord(cr)->hasCrossStaffNotes()) {
         Chord* chord = toChord(cr);
-        const int rstaffInt = static_cast<int>(rstaff);
-        const std::vector<Staff*>& staves = part->staves();
         std::vector<std::pair<Note*, int> > targetMoves;
         targetMoves.reserve(chord->notes().size());
         bool anyMoved = false;
         for (Note* note : chord->notes()) {
             const int curMove = note->staffMove();
             int nextMove = curMove;
-            if (curMove > -1 && rstaffInt + curMove > 0) {
+            if (rstaffInt + curMove > 0) {
                 const Staff* sourceStaff = staves.at(static_cast<size_t>(rstaffInt + curMove));
                 const Staff* targetStaff = staves.at(static_cast<size_t>(rstaffInt + curMove - 1));
                 if (canMoveBetweenStaves(staff, sourceStaff, targetStaff, cr->tick())) {
@@ -81,14 +80,14 @@ void EditCrossStaff::moveUp(Transaction&, Score* score, ChordRest* cr)
 
     int staffMove = cr->staffMove();
 
-    if ((staffMove == -1) || (static_cast<int>(rstaff) + staffMove <= 0)) {
+    if (rstaffInt + staffMove <= 0) {
         return;
     }
 
-    const std::vector<Staff*>& staves = part->staves();
     // we know that staffMove+rstaff-1 index exists due to the previous condition.
-    const Staff* targetStaff = staves.at(rstaff + staffMove - 1);
-    if (!canMoveBetweenStaves(staff, staff, targetStaff, cr->tick())) {
+    const Staff* sourceStaff = staves.at(static_cast<size_t>(rstaffInt + staffMove));
+    const Staff* targetStaff = staves.at(static_cast<size_t>(rstaffInt + staffMove - 1));
+    if (!canMoveBetweenStaves(staff, sourceStaff, targetStaff, cr->tick())) {
         LOGD("User attempted to move a note from/to an incompatible or linked staff - ignoring.");
     } else {
         // move the chord up a staff
@@ -100,21 +99,19 @@ void EditCrossStaff::moveDown(Transaction&, Score* score, ChordRest* cr)
 {
     Staff* staff  = cr->staff();
     Part* part    = staff->part();
-    staff_idx_t rstaff = staff->rstaff();
+    const int rstaffInt = static_cast<int>(staff->rstaff());
     // calculate the number of staves available so that we know whether there is another staff to move down to
-    size_t rstaves = part->nstaves();
+    const int rstavesInt = static_cast<int>(part->nstaves());
+    const std::vector<Staff*>& staves = part->staves();
     if (cr->isChord() && toChord(cr)->hasCrossStaffNotes()) {
         Chord* chord = toChord(cr);
-        const int rstaffInt = static_cast<int>(rstaff);
-        const int rstavesInt = static_cast<int>(rstaves);
-        const std::vector<Staff*>& staves = part->staves();
         std::vector<std::pair<Note*, int> > targetMoves;
         targetMoves.reserve(chord->notes().size());
         bool anyMoved = false;
         for (Note* note : chord->notes()) {
             const int curMove = note->staffMove();
             int nextMove = curMove;
-            if (curMove < 1 && rstaffInt + curMove < rstavesInt - 1) {
+            if (rstaffInt + curMove < rstavesInt - 1) {
                 const Staff* sourceStaff = staves.at(static_cast<size_t>(rstaffInt + curMove));
                 const Staff* targetStaff = staves.at(static_cast<size_t>(rstaffInt + curMove + 1));
                 if (canMoveBetweenStaves(staff, sourceStaff, targetStaff, cr->tick())) {
@@ -132,15 +129,15 @@ void EditCrossStaff::moveDown(Transaction&, Score* score, ChordRest* cr)
 
     int staffMove = cr->staffMove();
 
-    if ((staffMove == 1) || (rstaff + staffMove >= rstaves - 1)) {
-        LOGD("moveDown staffMove==%d  rstaff %zu rstaves %zu", staffMove, rstaff, rstaves);
+    if (rstaffInt + staffMove >= rstavesInt - 1) {
+        LOGD("moveDown staffMove==%d  rstaff %d rstaves %d", staffMove, rstaffInt, rstavesInt);
         return;
     }
 
-    const std::vector<Staff*>& staves = part->staves();
     // we know that staffMove+rstaff+1 index exists due to the previous condition.
-    const Staff* targetStaff = staves.at(staffMove + rstaff + 1);
-    if (!canMoveBetweenStaves(staff, staff, targetStaff, cr->tick())) {
+    const Staff* sourceStaff = staves.at(static_cast<size_t>(rstaffInt + staffMove));
+    const Staff* targetStaff = staves.at(static_cast<size_t>(rstaffInt + staffMove + 1));
+    if (!canMoveBetweenStaves(staff, sourceStaff, targetStaff, cr->tick())) {
         LOGD("User attempted to move a note from/to an incompatible or linked staff - ignoring.");
     } else {
         // move the chord down a staff
@@ -160,7 +157,7 @@ void EditCrossStaff::moveUp(Transaction&, Score* score, Note* note)
     const int rstaff = static_cast<int>(staff->rstaff());
     const int noteStaffMove = note->staffMove();
 
-    if (noteStaffMove <= -1 || rstaff + noteStaffMove <= 0) {
+    if (rstaff + noteStaffMove <= 0) {
         return;
     }
 
@@ -187,7 +184,7 @@ void EditCrossStaff::moveDown(Transaction&, Score* score, Note* note)
     const int noteStaffMove = note->staffMove();
     const int rstaves = static_cast<int>(part->nstaves());
 
-    if (noteStaffMove >= 1 || rstaff + noteStaffMove >= rstaves - 1) {
+    if (rstaff + noteStaffMove >= rstaves - 1) {
         return;
     }
 

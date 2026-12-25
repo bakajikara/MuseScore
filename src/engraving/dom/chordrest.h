@@ -232,7 +232,7 @@ private:
 
     ElementList m_el;
     TDuration m_durationType;
-    int m_staffMove = 0; // -1, 0, +1, used for crossbeaming
+    int m_staffMove = 0; // staff offset from staffIdx(), used for cross-staff notation
     int m_storedStaffMove = 0; // used to remember and re-apply staff move if needed
 
     std::vector<JianpuDurationLine*> m_jianpuDurationLines;
