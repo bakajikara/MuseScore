@@ -2867,6 +2867,7 @@ void TWrite::write(const Slur* item, XmlWriter& xml, WriteContext& ctx)
     xml.startElement(item);
 
     writeProperty(item, xml, Pid::PARTIAL_SPANNER_DIRECTION);
+    writeProperty(item, xml, Pid::SLUR_S_SHAPED);
 
     writeProperties(static_cast<const SlurTie*>(item), xml, ctx);
     xml.endElement();

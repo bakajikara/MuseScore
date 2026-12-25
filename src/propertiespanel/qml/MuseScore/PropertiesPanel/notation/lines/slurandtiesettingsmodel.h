@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
  *
@@ -34,6 +34,7 @@ class SlurAndTieSettingsModel : public PropertiesPanelAbstractModel
 
     Q_PROPERTY(mu::propertiespanel::PropertyItem * lineStyle READ lineStyle CONSTANT)
     Q_PROPERTY(mu::propertiespanel::PropertyItem * direction READ direction CONSTANT)
+    Q_PROPERTY(mu::propertiespanel::PropertyItem * sShaped READ sShaped CONSTANT)
     Q_PROPERTY(mu::propertiespanel::PropertyItem * tiePlacement READ tiePlacement CONSTANT)
     Q_PROPERTY(mu::propertiespanel::PropertyItem * minLength READ minLength CONSTANT)
     Q_PROPERTY(mu::propertiespanel::PropertyItem * maskSlurTieSignatures READ maskSlurTieSignatures CONSTANT)
@@ -57,6 +58,7 @@ public:
 
     PropertyItem* lineStyle() const;
     PropertyItem* direction() const;
+    PropertyItem* sShaped() const;
     PropertyItem* tiePlacement() const;
     PropertyItem* minLength() const;
     PropertyItem* maskSlurTieSignatures() const;
@@ -79,12 +81,14 @@ private:
     void createProperties() override;
     void loadProperties() override;
 
+    void updateIsSShapedAvailable();
     void updateIsTiePlacementAvailable();
     void updateIsMinLengthAvailable();
     void updateisLineStyleAvailable();
 
     PropertyItem* m_lineStyle = nullptr;
     PropertyItem* m_direction = nullptr;
+    PropertyItem* m_sShaped = nullptr;
     PropertyItem* m_tiePlacement = nullptr;
     PropertyItem* m_minLength = nullptr;
     PropertyItem* m_maskSlurTieSignatures = nullptr;

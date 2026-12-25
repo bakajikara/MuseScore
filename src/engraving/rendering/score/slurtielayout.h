@@ -79,8 +79,15 @@ private:
     static void adjustSlurFloatingEndPointAngles(SlurSegment* slurSeg, PointF& p1, PointF& p2, bool incomingPartial, bool outgoingPartial);
 
     static void layoutSegment(SlurSegment* item, const PointF& p1, const PointF& p2);
+    static bool isSegmentSShaped(const SlurSegment* slurSeg);
+    static bool segmentStartUp(const SlurSegment* slurSeg);
+    static bool segmentEndUp(const SlurSegment* slurSeg);
     static void avoidCollisions(SlurSegment* slurSeg, PointF& pp1, PointF& p2, PointF& p3, PointF& p4,
                                 muse::draw::Transform& toSystemCoordinates, double& slurAngle);
+    static void avoidSShapedCollisions(SlurSegment* slurSeg, PointF& pp1, PointF& p2, PointF& p3, PointF& p4,
+                                       muse::draw::Transform& toSystemCoordinates, double& slurAngle);
+    static void collectSShapedSegmentShapes(SlurSegment* slurSeg, ChordRest* startCR, ChordRest* endCR,
+                                            Shape& startSideShapes, Shape& endSideShapes, Shape& otherShapes);
     static Shape getSegmentShapes(SlurSegment* slurSeg, ChordRest* startCR, ChordRest* endCR);
     static Shape getSegmentShape(SlurSegment* slurSeg, Segment* seg, ChordRest* startCR, ChordRest* endCR);
     static void addMinClearanceToShapes(Shape& segShapes, double spatium, bool slurUp, const ChordRest* startCR, const ChordRest* endCR);

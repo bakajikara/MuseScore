@@ -3790,6 +3790,10 @@ bool TRead::readProperties(Slur* s, XmlReader& e, ReadContext& ctx)
         return true;
     }
 
+    if (TRead::readProperty(s, tag, e, ctx, Pid::SLUR_S_SHAPED)) {
+        return true;
+    }
+
     return readProperties(toSlurTie(s), e, ctx);
 }
 

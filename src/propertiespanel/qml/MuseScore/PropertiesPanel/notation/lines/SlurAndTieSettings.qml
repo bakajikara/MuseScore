@@ -67,6 +67,11 @@ Column {
     PlacementSection {
         id: placementSection
 
+        readonly property bool isSShaped: Boolean(root.model && root.model.sShaped
+                                                  && root.model.sShaped.isVisible
+                                                  && !root.model.sShaped.isUndefined
+                                                  && root.model.sShaped.value)
+
         propertyItem: root.model ? root.model.direction : null
 
         navigationPanel: root.navigationPanel
@@ -76,9 +81,20 @@ Column {
         // but for convenience we will display it in the placement section
         model: [
             { text: qsTrc("propertiespanel", "Auto"), value: DirectionTypes.VERTICAL_AUTO },
-            { text: qsTrc("propertiespanel", "Above"), value: DirectionTypes.VERTICAL_UP },
-            { text: qsTrc("propertiespanel", "Below"), value: DirectionTypes.VERTICAL_DOWN }
+            { text: placementSection.isSShaped ? qsTrc("propertiespanel", "Up–down") : qsTrc("propertiespanel", "Above"), value: DirectionTypes.VERTICAL_UP },
+            { text: placementSection.isSShaped ? qsTrc("propertiespanel", "Down–up") : qsTrc("propertiespanel", "Below"), value: DirectionTypes.VERTICAL_DOWN }
         ]
+    }
+
+    PropertyCheckBox {
+        id: sShapedSection
+
+        text: qsTrc("propertiespanel", "S-shaped")
+        propertyItem: root.model ? root.model.sShaped : null
+
+        navigation.name: "SShaped"
+        navigation.panel: root.navigationPanel
+        navigation.row: placementSection.navigationRowEnd + 1
     }
 
     FlatRadioButtonGroupPropertyView {
@@ -91,7 +107,7 @@ Column {
         titleText: root.isLaissezVib ? qsTrc("propertiespanel", "Laissez vibrer placement") : qsTrc("propertiespanel", "Tie placement")
 
         navigationPanel: root.navigationPanel
-        navigationRowStart: placementSection.navigationRowEnd + 1
+        navigationRowStart: sShapedSection.navigationRowEnd + 1
 
         model: [
             { text: qsTrc("propertiespanel", "Auto"), value: SlurTieTypes.TIE_PLACEMENT_AUTO, title: qsTrc("propertiespanel", "Auto")  },

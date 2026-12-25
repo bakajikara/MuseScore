@@ -370,6 +370,15 @@ double SlurSegment::dottedWidth() const
     return style().styleAbsolute(Sid::slurDottedWidth);
 }
 
+PropertyDelegate SlurSegment::resolvePropertyDelegate(Pid pid) const
+{
+    if (pid == Pid::SLUR_S_SHAPED) {
+        return PropertyDelegate(slur());
+    }
+
+    return SlurTieSegment::resolvePropertyDelegate(pid);
+}
+
 Color SlurSegment::curColor(const rendering::PaintOptions& opt) const
 {
     return EngravingItem::curColor(getProperty(Pid::VISIBLE).toBool(), getProperty(Pid::COLOR).value<Color>(), opt);
@@ -380,6 +389,7 @@ Slur::Slur(const Slur& s)
 {
     _connectedElement = s._connectedElement;
     _partialSpannerDirection = s._partialSpannerDirection;
+    m_sShaped = s.m_sShaped;
 }
 
 //---------------------------------------------------------
@@ -554,6 +564,11 @@ bool Slur::isCrossStaff()
                || startCR()->vStaffIdx() != endCR()->vStaffIdx());
 }
 
+bool Slur::hasCrossStaffEndpoints()
+{
+    return startCR() && endCR() && startCR()->vStaffIdx() != endCR()->vStaffIdx();
+}
+
 bool Slur::hasCrossBeams()
 {
     return (startCR() && startCR()->beam() && startCR()->beam()->cross()) || (endCR() && endCR()->beam() && endCR()->beam()->cross());
@@ -564,6 +579,8 @@ PropertyValue Slur::getProperty(Pid propertyId) const
     switch (propertyId) {
     case Pid::PARTIAL_SPANNER_DIRECTION:
         return partialSpannerDirection();
+    case Pid::SLUR_S_SHAPED:
+        return sShaped();
     default:
         return SlurTie::getProperty(propertyId);
     }
@@ -574,6 +591,8 @@ PropertyValue Slur::propertyDefault(Pid id) const
     switch (id) {
     case Pid::PARTIAL_SPANNER_DIRECTION:
         return PartialSpannerDirection::NONE;
+    case Pid::SLUR_S_SHAPED:
+        return false;
     default:
         return SlurTie::propertyDefault(id);
     }
@@ -585,10 +604,19 @@ bool Slur::setProperty(Pid propertyId, const PropertyValue& v)
     case Pid::PARTIAL_SPANNER_DIRECTION:
         setPartialSpannerDirection(v.value<PartialSpannerDirection>());
         break;
+    case Pid::SLUR_S_SHAPED:
+        setSShaped(v.toBool());
+        break;
     default:
         return SlurTie::setProperty(propertyId, v);
     }
     triggerLayout();
     return true;
+}
+
+void Slur::reset()
+{
+    SlurTie::reset();
+    undoResetProperty(Pid::SLUR_S_SHAPED);
 }
 }

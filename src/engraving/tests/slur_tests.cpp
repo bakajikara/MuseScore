@@ -23,6 +23,7 @@
 #include <gtest/gtest.h>
 
 #include "engraving/dom/barline.h"
+#include "engraving/dom/beam.h"
 #include "engraving/dom/chord.h"
 #include "engraving/dom/factory.h"
 #include "engraving/dom/hammeronpulloff.h"
@@ -34,9 +35,12 @@
 #include "engraving/dom/slur.h"
 #include "engraving/editing/editslur.h"
 #include "engraving/editing/edittie.h"
+#include "engraving/editing/flip.h"
 #include "engraving/editing/noteinput.h"
 #include "engraving/editing/transaction/transaction.h"
 #include "engraving/editing/transaction/undostack.h"
+
+#include "global/io/file.h"
 
 #include "utils/scorerw.h"
 
@@ -436,6 +440,310 @@ TEST_F(Engraving_SlurTests, hammerOnPullOffReplacesSlur)
     ASSERT_EQ(scoreSlurs.size(), 1);
     EXPECT_EQ(scoreSlurs.front(), slur);
     EXPECT_FALSE(slur->isHammerOnPullOff());
+
+    delete score;
+}
+
+static void flipSelected(Score* score)
+{
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving slur tests"), [&](Transaction& tx) {
+        Flip::flip(tx, score);
+    });
+    score->doLayout();
+}
+
+static Slur* addSlurBetween(Score* score, ChordRest* startCR, ChordRest* endCR)
+{
+    score->deselectAll();
+    score->select(startCR, SelectType::RANGE);
+    score->select(endCR, SelectType::RANGE);
+    const std::vector<EditSlur::AddedSlur> added = addSlurs(score);
+    if (added.size() != 1) {
+        return nullptr;
+    }
+    score->doLayout();
+    return added[0].slur;
+}
+
+TEST_F(Engraving_SlurTests, sShapedCrossStaffFlipCycle)
+{
+    MasterScore* score = ScoreRW::readScore(SLUR_DATA_DIR + "sShapedSlurs.mscx");
+    ASSERT_TRUE(score);
+    Measure* m1 = score->firstMeasure();
+
+    Slur* slur = addSlurBetween(score, chordRestAt(m1, 0), chordRestAt(m1, 3));
+    ASSERT_TRUE(slur);
+    ASSERT_TRUE(slur->frontSegment());
+    EXPECT_TRUE(slur->hasCrossStaffEndpoints());
+    EXPECT_FALSE(slur->isSShaped());
+    EXPECT_TRUE(slur->up());
+    EXPECT_EQ(slur->slurDirection(), DirectionV::AUTO);
+
+    // 1st flip: Up -> S-shaped (Auto)
+    score->select(slur->frontSegment(), SelectType::SINGLE);
+    flipSelected(score);
+    EXPECT_TRUE(slur->isSShaped());
+    EXPECT_EQ(slur->slurDirection(), DirectionV::AUTO);
+    EXPECT_TRUE(slur->startUp());
+    EXPECT_FALSE(slur->endUp());
+
+    // 2nd flip: S-shaped -> Down
+    score->select(slur->frontSegment(), SelectType::SINGLE);
+    flipSelected(score);
+    EXPECT_FALSE(slur->isSShaped());
+    EXPECT_EQ(slur->slurDirection(), DirectionV::DOWN);
+    EXPECT_FALSE(slur->up());
+
+    // 3rd flip: Down -> Up
+    score->select(slur->frontSegment(), SelectType::SINGLE);
+    flipSelected(score);
+    EXPECT_FALSE(slur->isSShaped());
+    EXPECT_EQ(slur->slurDirection(), DirectionV::UP);
+    EXPECT_TRUE(slur->up());
+    EXPECT_TRUE(score->sanityCheck());
+
+    // Each flip step undoes cleanly in a single undo transaction
+    score->undoRedo(true, nullptr);
+    score->doLayout();
+    EXPECT_FALSE(slur->isSShaped());
+    EXPECT_EQ(slur->slurDirection(), DirectionV::DOWN);
+
+    score->undoRedo(true, nullptr);
+    score->doLayout();
+    EXPECT_TRUE(slur->isSShaped());
+    EXPECT_EQ(slur->slurDirection(), DirectionV::AUTO);
+
+    score->undoRedo(true, nullptr);
+    score->doLayout();
+    EXPECT_FALSE(slur->isSShaped());
+    EXPECT_EQ(slur->slurDirection(), DirectionV::AUTO);
+
+    // Redo back to S-shaped
+    score->undoRedo(false, nullptr);
+    score->doLayout();
+    EXPECT_TRUE(slur->isSShaped());
+    EXPECT_EQ(slur->slurDirection(), DirectionV::AUTO);
+
+    delete score;
+}
+
+TEST_F(Engraving_SlurTests, sShapedSingleStaffFlip)
+{
+    MasterScore* score = ScoreRW::readScore(SLUR_DATA_DIR + "sShapedSlurs.mscx");
+    ASSERT_TRUE(score);
+    Measure* m3 = score->crMeasure(2);
+
+    Slur* slur = addSlurBetween(score, chordRestAt(m3, 2), chordRestAt(m3, 5));
+    ASSERT_TRUE(slur);
+    ASSERT_TRUE(slur->frontSegment());
+    EXPECT_FALSE(slur->hasCrossStaffEndpoints());
+    EXPECT_FALSE(slur->isSShaped());
+
+    const bool initialUp = slur->up();
+    score->select(slur->frontSegment(), SelectType::SINGLE);
+    flipSelected(score);
+    EXPECT_FALSE(slur->isSShaped());
+    EXPECT_EQ(slur->up(), !initialUp);
+
+    score->select(slur->frontSegment(), SelectType::SINGLE);
+    flipSelected(score);
+    EXPECT_FALSE(slur->isSShaped());
+    EXPECT_EQ(slur->up(), initialUp);
+
+    // Manually enabling S-shaped on a single-staff slur keeps S-shaped on flip and reverses endpoints
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving slur tests"), [&](Transaction&) {
+        slur->undoChangeProperty(Pid::SLUR_S_SHAPED, true);
+        slur->undoChangeProperty(Pid::SLUR_DIRECTION, DirectionV::AUTO);
+    });
+    score->doLayout();
+    EXPECT_TRUE(slur->isSShaped());
+    const bool sStartUp = slur->startUp();
+
+    score->select(slur->frontSegment(), SelectType::SINGLE);
+    flipSelected(score);
+    EXPECT_TRUE(slur->isSShaped());
+    EXPECT_EQ(slur->startUp(), !sStartUp);
+    EXPECT_EQ(slur->endUp(), sStartUp);
+
+    delete score;
+}
+
+TEST_F(Engraving_SlurTests, sShapedAutoOrientationAndFollow)
+{
+    MasterScore* score = ScoreRW::readScore(SLUR_DATA_DIR + "sShapedSlurs.mscx");
+    ASSERT_TRUE(score);
+    Measure* m1 = score->firstMeasure();
+    Measure* m2 = score->crMeasure(1);
+    Measure* m3 = score->crMeasure(2);
+
+    auto makeAutoSSlur = [&](ChordRest* startCR, ChordRest* endCR) -> Slur* {
+        Slur* s = addSlurBetween(score, startCR, endCR);
+        if (!s) {
+            return nullptr;
+        }
+        score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving slur tests"), [&](Transaction&) {
+            s->undoChangeProperty(Pid::SLUR_S_SHAPED, true);
+            s->undoChangeProperty(Pid::SLUR_DIRECTION, DirectionV::AUTO);
+        });
+        score->doLayout();
+        return s;
+    };
+
+    // Descending cross-staff beam -> Outer S (start above, end below)
+    Slur* descCrossBeam = makeAutoSSlur(chordRestAt(m1, 0), chordRestAt(m1, 3));
+    ASSERT_TRUE(descCrossBeam);
+    EXPECT_TRUE(descCrossBeam->startUp());
+    EXPECT_FALSE(descCrossBeam->endUp());
+
+    // Ascending cross-staff beam -> Outer S (start below, end above)
+    Slur* ascCrossBeam = makeAutoSSlur(chordRestAt(m1, 4), chordRestAt(m1, 7));
+    ASSERT_TRUE(ascCrossBeam);
+    EXPECT_FALSE(ascCrossBeam->startUp());
+    EXPECT_TRUE(ascCrossBeam->endUp());
+
+    // Descending opposing stems (upper stems up, lower stems down) -> Inner S (start below, end above)
+    ASSERT_TRUE(chordRestAt(m2, 0)->up());
+    ASSERT_FALSE(chordRestAt(m2, 3)->up());
+    Slur* descInner = makeAutoSSlur(chordRestAt(m2, 0), chordRestAt(m2, 3));
+    ASSERT_TRUE(descInner);
+    EXPECT_FALSE(descInner->startUp());
+    EXPECT_TRUE(descInner->endUp());
+
+    // Ascending opposing stems (lower stems down, upper stems up) -> Inner S (start above, end below)
+    ASSERT_FALSE(chordRestAt(m2, 4)->up());
+    ASSERT_TRUE(chordRestAt(m2, 7)->up());
+    Slur* ascInner = makeAutoSSlur(chordRestAt(m2, 4), chordRestAt(m2, 7));
+    ASSERT_TRUE(ascInner);
+    EXPECT_TRUE(ascInner->startUp());
+    EXPECT_FALSE(ascInner->endUp());
+
+    // Auto-following: flipping beam stem directions automatically flips auto S-slur orientation
+    ASSERT_TRUE(chordRestAt(m2, 0)->beam());
+    ASSERT_TRUE(chordRestAt(m2, 2)->beam());
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving slur tests"), [&](Transaction&) {
+        chordRestAt(m2, 0)->beam()->undoChangeProperty(Pid::STEM_DIRECTION, DirectionV::DOWN);
+        chordRestAt(m2, 2)->beam()->undoChangeProperty(Pid::STEM_DIRECTION, DirectionV::UP);
+    });
+    score->doLayout();
+    EXPECT_FALSE(chordRestAt(m2, 0)->up());
+    EXPECT_TRUE(chordRestAt(m2, 3)->up());
+    EXPECT_TRUE(descInner->startUp());
+    EXPECT_FALSE(descInner->endUp());
+
+    // Manual override locks orientation regardless of stems
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving slur tests"), [&](Transaction&) {
+        descInner->undoChangeProperty(Pid::SLUR_DIRECTION, DirectionV::DOWN);
+    });
+    score->doLayout();
+    EXPECT_FALSE(descInner->startUp());
+    EXPECT_TRUE(descInner->endUp());
+
+    // Same-direction stems cross-staff fallback -> Outer S from staff order
+    Slur* sameStemFallback = makeAutoSSlur(chordRestAt(m3, 0), chordRestAt(m3, 1));
+    ASSERT_TRUE(sameStemFallback);
+    EXPECT_TRUE(sameStemFallback->startUp());
+    EXPECT_FALSE(sameStemFallback->endUp());
+
+    // Hammer-on/pull-off does not activate S-shaped mode
+    HammerOnPullOff* hopo = Factory::createHammerOnPullOff(score->dummy());
+    EXPECT_FALSE(hopo->canBeSShaped());
+    hopo->setSShaped(true);
+    EXPECT_FALSE(hopo->isSShaped());
+    delete hopo;
+
+    delete score;
+}
+
+TEST_F(Engraving_SlurTests, sShapedSaveReadAndReset)
+{
+    MasterScore* score = ScoreRW::readScore(SLUR_DATA_DIR + "sShapedSlurs.mscx");
+    ASSERT_TRUE(score);
+    Measure* m1 = score->firstMeasure();
+
+    Slur* sSlur = addSlurBetween(score, chordRestAt(m1, 0), chordRestAt(m1, 3));
+    Slur* normalSlur = addSlurBetween(score, chordRestAt(m1, 4), chordRestAt(m1, 7));
+    ASSERT_TRUE(sSlur && normalSlur);
+
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving slur tests"), [&](Transaction&) {
+        sSlur->undoChangeProperty(Pid::SLUR_S_SHAPED, true);
+    });
+    score->doLayout();
+    EXPECT_TRUE(sSlur->sShaped());
+    EXPECT_FALSE(normalSlur->sShaped());
+
+    const muse::io::path_t saveName("sShapedSaveRead.mscx");
+    ASSERT_TRUE(ScoreRW::saveScore(score, saveName));
+
+    // Verify XML writes <sShaped>1</sShaped> only for the S-shaped slur
+    muse::ByteArray savedBytes;
+    ASSERT_TRUE(muse::io::File::readFile(saveName, savedBytes));
+    const std::string xml(reinterpret_cast<const char*>(savedBytes.constData()), savedBytes.size());
+    const size_t firstTag = xml.find("<sShaped>1</sShaped>");
+    EXPECT_NE(firstTag, std::string::npos);
+    EXPECT_EQ(xml.find("<sShaped>", firstTag + 1), std::string::npos);
+
+    MasterScore* reopened = ScoreRW::readScore(saveName, true);
+    muse::io::File::remove(saveName);
+    ASSERT_TRUE(reopened);
+    std::vector<Slur*> reopenedSlurs = slurs(reopened);
+    ASSERT_EQ(reopenedSlurs.size(), 2);
+    int sCount = 0;
+    for (Slur* s : reopenedSlurs) {
+        if (s->sShaped()) {
+            ++sCount;
+            EXPECT_TRUE(s->isSShaped());
+        }
+    }
+    EXPECT_EQ(sCount, 1);
+    delete reopened;
+
+    // Reset restores default sShaped = false and is undoable
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving slur tests"), [&](Transaction&) {
+        sSlur->reset();
+    });
+    score->doLayout();
+    EXPECT_FALSE(sSlur->sShaped());
+
+    score->undoRedo(true, nullptr);
+    score->doLayout();
+    EXPECT_TRUE(sSlur->sShaped());
+
+    delete score;
+}
+
+TEST_F(Engraving_SlurTests, sShapedBezierGeometry)
+{
+    MasterScore* score = ScoreRW::readScore(SLUR_DATA_DIR + "sShapedSlurs.mscx");
+    ASSERT_TRUE(score);
+    Measure* m1 = score->firstMeasure();
+
+    Slur* slur = addSlurBetween(score, chordRestAt(m1, 0), chordRestAt(m1, 3));
+    ASSERT_TRUE(slur);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving slur tests"), [&](Transaction&) {
+        slur->undoChangeProperty(Pid::SLUR_S_SHAPED, true);
+        slur->undoChangeProperty(Pid::SLUR_DIRECTION, DirectionV::AUTO);
+    });
+    score->doLayout();
+    ASSERT_TRUE(slur->frontSegment());
+
+    SlurSegment* seg = slur->frontSegment();
+    const PointF p1 = seg->ups(Grip::START).pos();
+    const PointF p2 = seg->ups(Grip::END).pos();
+    const PointF b1 = seg->ups(Grip::BEZIER1).pos();
+    const PointF b2 = seg->ups(Grip::BEZIER2).pos();
+
+    // Start is on upper staff and end is on lower staff
+    EXPECT_LT(p1.y(), p2.y());
+    EXPECT_LT(p1.x(), p2.x());
+
+    // For startUp=true / endUp=false, BEZIER1 sits above the chord line and BEZIER2 sits below it
+    auto chordLineY = [&](double x) -> double {
+        double t = (x - p1.x()) / (p2.x() - p1.x());
+        return p1.y() + t * (p2.y() - p1.y());
+    };
+    EXPECT_LT(b1.y(), chordLineY(b1.x()));
+    EXPECT_GT(b2.y(), chordLineY(b2.x()));
+    EXPECT_TRUE(score->sanityCheck());
 
     delete score;
 }

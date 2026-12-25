@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
  *
@@ -79,6 +79,11 @@ PropertyItem* SlurAndTieSettingsModel::direction() const
     return m_direction;
 }
 
+PropertyItem* SlurAndTieSettingsModel::sShaped() const
+{
+    return m_sShaped;
+}
+
 PropertyItem* SlurAndTieSettingsModel::tiePlacement() const
 {
     return m_tiePlacement;
@@ -135,10 +140,12 @@ void SlurAndTieSettingsModel::createProperties()
 {
     m_lineStyle = buildPropertyItem(mu::engraving::Pid::SLUR_STYLE_TYPE);
     m_direction = buildPropertyItem(mu::engraving::Pid::SLUR_DIRECTION);
+    m_sShaped = buildPropertyItem(mu::engraving::Pid::SLUR_S_SHAPED);
     m_tiePlacement = buildPropertyItem(mu::engraving::Pid::TIE_PLACEMENT);
     m_minLength = buildPropertyItem(mu::engraving::Pid::MIN_LENGTH);
     m_maskSlurTieSignatures = buildPropertyItem(mu::engraving::Pid::MASK_SLURTIE_SIGNATURES);
     m_maskSlurTieMeasureNumbers = buildPropertyItem(mu::engraving::Pid::MASK_SLURTIE_MEASURE_NUMBERS);
+    updateIsSShapedAvailable();
     updateIsTiePlacementAvailable();
     updateIsMinLengthAvailable();
     updateisLineStyleAvailable();
@@ -148,13 +155,30 @@ void SlurAndTieSettingsModel::loadProperties()
 {
     loadPropertyItem(m_lineStyle);
     loadPropertyItem(m_direction);
+    loadPropertyItem(m_sShaped);
     loadPropertyItem(m_tiePlacement);
     loadPropertyItem(m_minLength);
     loadPropertyItem(m_maskSlurTieSignatures);
     loadPropertyItem(m_maskSlurTieMeasureNumbers);
+    updateIsSShapedAvailable();
     updateIsTiePlacementAvailable();
     updateIsMinLengthAvailable();
     updateisLineStyleAvailable();
+}
+
+void SlurAndTieSettingsModel::updateIsSShapedAvailable()
+{
+    bool available = false;
+    for (EngravingItem* item : m_elementList) {
+        if (item->isSlur() && !item->isTappingHalfSlur() && !item->isHammerOnPullOff()) {
+            available = true;
+            break;
+        }
+    }
+
+    if (m_sShaped) {
+        m_sShaped->setIsVisible(available);
+    }
 }
 
 void SlurAndTieSettingsModel::updateIsTiePlacementAvailable()

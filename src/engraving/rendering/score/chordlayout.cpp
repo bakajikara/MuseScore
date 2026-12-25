@@ -1252,6 +1252,8 @@ void ChordLayout::layoutArticulations3(Chord* item, Slur* slur, LayoutContext& c
     } else {
         return;
     }
+    const bool isStart = (item == slur->startCR());
+    const bool slurUp = isStart ? slur->startUp() : slur->endUp();
     Segment* s = item->segment();
     Measure* m = item->measure();
     SysStaff* itemStaff = m->system() ? m->system()->staff(item->vStaffIdx()) : nullptr;
@@ -1263,18 +1265,21 @@ void ChordLayout::layoutArticulations3(Chord* item, Slur* slur, LayoutContext& c
         if (a->layoutCloseToNote() || !a->autoplace() || !slur->addToSkyline()) {
             continue;
         }
+        if (slur->isSShaped() && a->up() != slurUp) {
+            continue;
+        }
         Shape aShape
             = a->shape().translate(a->pos() + item->pos() + s->pos() + m->pos() + item->staffOffset() + itemStaffPos);
         Shape sShape = ss->shape().translate(ss->pos() + slurStaffPos);
         sShape.removeTypes({ ElementType::HAMMER_ON_PULL_OFF_TEXT });
         double minDist = ctx.conf().styleAbsolute(Sid::articulationMinDistance);
-        bool slurBelowArticulation = a->up() && !(ss->vStaffIdx() < item->vStaffIdx());
+        bool slurBelowArticulation = slur->isSShaped() ? a->up() : (a->up() && !(ss->vStaffIdx() < item->vStaffIdx()));
         double vertClearance = slurBelowArticulation ? aShape.verticalClearance(sShape) : sShape.verticalClearance(aShape);
         if (vertClearance < minDist) {
-            minDist += slur->up()
+            minDist += slurUp
                        ? std::max(aShape.minVerticalDistance(sShape), 0.0)
                        : std::max(sShape.minVerticalDistance(aShape), 0.0);
-            minDist *= slur->up() ? -1 : 1;
+            minDist *= slurUp ? -1 : 1;
             for (auto iter2 = iter; iter2 != item->articulations().end(); ++iter2) {
                 Articulation* aa = *iter2;
                 aa->mutldata()->moveY(minDist);
@@ -3776,7 +3781,7 @@ void ChordLayout::checkStartEndSlurs(Chord* chord, LayoutContext& ctx)
         }
         Slur* slur = toSlur(spanner);
         SlurTieLayout::computeUp(slur, ctx);
-        if (slur->up()) {
+        if (slur->startUp()) {
             chord->startEndSlurs().startUp = true;
         } else {
             chord->startEndSlurs().startDown = true;
@@ -3791,7 +3796,7 @@ void ChordLayout::checkStartEndSlurs(Chord* chord, LayoutContext& ctx)
         if (!spanner->isSlur()) {
             continue;
         }
-        if (toSlur(spanner)->up()) {
+        if (toSlur(spanner)->endUp()) {
             chord->startEndSlurs().endUp = true;
         } else {
             chord->startEndSlurs().endDown = true;

@@ -36,6 +36,7 @@
 #include "../dom/ornament.h"
 #include "../dom/score.h"
 #include "../dom/select.h"
+#include "../dom/slur.h"
 #include "../dom/slurtie.h"
 #include "../dom/spanner.h"
 #include "../dom/staff.h"
@@ -133,10 +134,25 @@ void Flip::flip(Transaction& tx, Score* score)
                 tremolo->undoChangeProperty(Pid::STEM_DIRECTION, dir);
             });
         } else if (e->isSlurTieSegment()) {
-            auto slurTieSegment = toSlurTieSegment(e)->slurTie();
-            flipOnce(slurTieSegment, [slurTieSegment]() {
-                DirectionV dir = slurTieSegment->up() ? DirectionV::DOWN : DirectionV::UP;
-                slurTieSegment->undoChangeProperty(Pid::SLUR_DIRECTION, dir);
+            SlurTie* slurTie = toSlurTieSegment(e)->slurTie();
+            flipOnce(slurTie, [slurTie]() {
+                if (slurTie->isSlur()) {
+                    Slur* slur = toSlur(slurTie);
+                    if (slur->canBeSShaped() && slur->hasCrossStaffEndpoints()) {
+                        if (slur->isSShaped()) {
+                            slur->undoChangeProperty(Pid::SLUR_S_SHAPED, false);
+                            slur->undoChangeProperty(Pid::SLUR_DIRECTION, DirectionV::DOWN);
+                        } else if (slur->up()) {
+                            slur->undoChangeProperty(Pid::SLUR_S_SHAPED, true);
+                            slur->undoChangeProperty(Pid::SLUR_DIRECTION, DirectionV::AUTO);
+                        } else {
+                            slur->undoChangeProperty(Pid::SLUR_DIRECTION, DirectionV::UP);
+                        }
+                        return;
+                    }
+                }
+                DirectionV dir = slurTie->up() ? DirectionV::DOWN : DirectionV::UP;
+                slurTie->undoChangeProperty(Pid::SLUR_DIRECTION, dir);
             });
         } else if (e->isArticulationFamily()) {
             auto artic = toArticulation(e);

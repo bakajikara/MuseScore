@@ -56,6 +56,8 @@ public:
 
     Slur* slur() const { return toSlur(spanner()); }
 
+    PropertyDelegate resolvePropertyDelegate(Pid) const override;
+
     double endWidth() const override;
     double midWidth() const override;
     double dottedWidth() const override;
@@ -108,6 +110,7 @@ public:
     PropertyValue getProperty(Pid propertyId) const override;
     PropertyValue propertyDefault(Pid propertyId) const override;
     bool setProperty(Pid propertyId, const PropertyValue& v) override;
+    void reset() override;
 
     SlurSegment* frontSegment() { return toSlurSegment(Spanner::frontSegment()); }
     const SlurSegment* frontSegment() const { return toSlurSegment(Spanner::frontSegment()); }
@@ -116,7 +119,16 @@ public:
     SlurSegment* segmentAt(int n) { return toSlurSegment(Spanner::segmentAt(n)); }
     const SlurSegment* segmentAt(int n) const { return toSlurSegment(Spanner::segmentAt(n)); }
 
+    bool sShaped() const { return m_sShaped; }
+    void setSShaped(bool val) { m_sShaped = val; }
+    bool canBeSShaped() const { return !isTappingHalfSlur() && !isHammerOnPullOff(); }
+    bool isSShaped() const { return m_sShaped && canBeSShaped(); }
+
+    bool startUp() const { return up(); }
+    bool endUp() const { return isSShaped() ? !up() : up(); }
+
     bool isCrossStaff();
+    bool hasCrossStaffEndpoints();
     bool hasCrossBeams();
     const StemFloated& stemFloated() const { return m_stemFloated; }
     StemFloated& stemFloated() { return m_stemFloated; }
@@ -146,6 +158,7 @@ private:
 
     friend class Factory;
 
+    bool m_sShaped = false;
     StemFloated m_stemFloated; // end point position is attached to stem but floated towards the note
 };
 } // namespace mu::engraving

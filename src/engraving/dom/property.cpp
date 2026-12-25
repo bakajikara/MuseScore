@@ -525,6 +525,8 @@ static constexpr PropertyMetaData propertyList[] = {
 
     { Pid::SHARED_PART_ENABLED,                 P_TYPE::BOOL,                      PropertyGroup::NONE,       false, "sharedPartEnabled",               QT_TRANSLATE_NOOP("engraving/propertyName", "shared part enabled") },
 
+    { Pid::SLUR_S_SHAPED,                       P_TYPE::BOOL,                      PropertyGroup::POSITION,   false, "sShaped",                         QT_TRANSLATE_NOOP("engraving/propertyName", "S-shaped") },
+
     { Pid::END,                                 P_TYPE::INT,                       PropertyGroup::NONE,       false, "++end++",                         nullptr }
 };
 /* *INDENT-ON* */
