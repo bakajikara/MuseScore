@@ -30,6 +30,7 @@
 #include "../dom/chord.h"
 #include "../dom/note.h"
 #include "../dom/stem.h"
+#include "../dom/stemslash.h"
 #include "../dom/tremolotwochord.h"
 
 #include "shape.h"
@@ -45,8 +46,8 @@ void Skyline::add(const ShapeElement& r)
     const EngravingItem* item = r.item();
     bool crossSouth = false;
     bool crossNorth = false;
-    if (item && item->isStem()) {
-        Chord* chord = toStem(item)->chord();
+    if (item && (item->isStem() || item->isStemSlash())) {
+        Chord* chord = item->isStem() ? toStem(item)->chord() : toStemSlash(item)->chord();
         if (chord) {
             const staff_idx_t targetStaff = m_staffIdx != muse::nidx ? m_staffIdx : chord->vStaffIdx();
             if (chord->hasCrossStaffNotes()) {
