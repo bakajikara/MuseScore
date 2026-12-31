@@ -88,8 +88,8 @@ public:
     static void centerPendingSystems(LayoutContext& ctx);
     static void centerBigTimeSigsAcrossStaves(const System* system);
 
-    static void updateSkylineForElement(EngravingItem* element, const System* system, double yMove);
-    static void removeElementFromSkyline(EngravingItem* element, const System* system);
+    static void updateSkylineForElement(EngravingItem* element, const System* system, double yMove, staff_idx_t targetStaffIdx = muse::nidx);
+    static void removeElementFromSkyline(EngravingItem* element, const System* system, staff_idx_t targetStaffIdx = muse::nidx);
 
     static void layoutSystemLockIndicators(System* system, LayoutContext& ctx);
     static void layoutPageLockIndicators(System* system);

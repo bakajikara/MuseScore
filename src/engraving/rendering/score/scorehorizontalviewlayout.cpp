@@ -254,9 +254,15 @@ void ScoreHorizontalViewLayout::layoutLinear(LayoutContext& ctx)
                             TremoloTwoChord* t = c->tremoloTwoChord();
                             Chord* c1 = t->chord1();
                             Chord* c2 = t->chord2();
-                            if (c1 && c2 && (c1->staffMove() || c2->staffMove())) {
+                            if (c1 && c2 && (c1->staffMove() || c2->staffMove() || c1->hasCrossStaffNotes() || c2->hasCrossStaffNotes())) {
+                                if (c2->hasCrossStaffNotes() && !c2->beam()) {
+                                    ChordLayout::layoutCrossStaffStem(c2, ctx);
+                                }
                                 TremoloLayout::layout(t, ctx);
                             }
+                        }
+                        if (c->hasCrossStaffNotes()) {
+                            ChordLayout::relayoutCrossStaffArticulationsAndFingerings(c, system, ctx);
                         }
                     }
                 } else if (e->isBarLine()) {
@@ -271,7 +277,16 @@ void ScoreHorizontalViewLayout::layoutLinear(LayoutContext& ctx)
     for (auto interval : spanners) {
         Spanner* sp = interval.value;
         if (sp->isSlur() && (toSlur(sp)->isCrossStaff() || toSlur(sp)->hasCrossBeams())) {
-            SlurTieLayout::layoutSystem(toSlur(sp), system, ctx);
+            Slur* slur = toSlur(sp);
+            SlurTieLayout::layoutSystem(slur, system, ctx);
+            ChordRest* scr = toChordRest(slur->startElement());
+            ChordRest* ecr = toChordRest(slur->endElement());
+            if (scr && scr->isChord()) {
+                ChordLayout::layoutArticulations3(toChord(scr), slur, ctx);
+            }
+            if (ecr && ecr->isChord()) {
+                ChordLayout::layoutArticulations3(toChord(ecr), slur, ctx);
+            }
         }
     }
 

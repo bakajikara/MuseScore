@@ -99,7 +99,7 @@ void TremoloLayout::layout(const TremoloSingleChord* item, TremoloSingleChord::L
             x = StemLayout::StemLayout::stemPosX(item->chord());
         }
 
-        y = anchor1->y();
+        y = anchor1->y() + item->chord()->staffYDelta(anchor1->vStaffIdx());
         h = (ctx.conf().styleS(Sid::tremoloNoteSidePadding).toAbsolute(item->spatium()) + ldata->bbox().height())
             * item->chord()->intrinsicMag();
     }
@@ -152,12 +152,19 @@ void TremoloLayout::layoutOneNoteTremolo(const TremoloSingleChord* item, Tremolo
     yOffset *= upValue;
     y += yOffset;
 
+    const Chord* chord = item->chord();
+    const staff_idx_t targetStaff = chord->hasCrossStaffNotes()
+                                    ? (up ? chord->upNote()->vStaffIdx() : chord->downNote()->vStaffIdx())
+                                    : chord->vStaffIdx();
+    const double yDelta = chord->staffYDelta(targetStaff);
+    const Staff* targetSt = item->score()->staff(targetStaff);
+
     if (up) {
         double height = item->isBuzzRoll() ? 0 : item->minHeight();
-        double staveHeight = (((item->staff()->lines(item->tick()) - 1) - height) * spatium / mag);
+        double staveHeight = (((targetSt->lines(item->tick()) - 1) - height) * spatium / mag) + yDelta;
         y = std::min(y, staveHeight);
     } else {
-        y = std::max(y, 0.0);
+        y = std::max(y, yDelta);
     }
     ldata->setPos(x, y);
 }
@@ -168,6 +175,19 @@ void TremoloLayout::calcIsUp(TremoloTwoChord* item)
         bool startChordUp = ChordLayout::isChordPosBelowTrem(item->chord1(), item);
         bool endChordUp = ChordLayout::isChordPosBelowTrem(item->chord2(), item);
 
+        item->setUp(startChordUp || endChordUp);
+        item->chord1()->setUp(startChordUp);
+        item->chord2()->setUp(endChordUp);
+        return;
+    }
+
+    if (item->chord1()->hasCrossStaffNotes() || item->chord2()->hasCrossStaffNotes()) {
+        bool startChordUp = item->chord1()->stemDirection() != DirectionV::AUTO
+                            ? item->chord1()->stemDirection() == DirectionV::UP
+                            : item->chord1()->isBelowCrossBeam(item);
+        bool endChordUp = item->chord2()->stemDirection() != DirectionV::AUTO
+                          ? item->chord2()->stemDirection() == DirectionV::UP
+                          : item->chord2()->isBelowCrossBeam(item);
         item->setUp(startChordUp || endChordUp);
         item->chord1()->setUp(startChordUp);
         item->chord2()->setUp(endChordUp);
@@ -280,8 +300,10 @@ void TremoloLayout::layoutTwoNotesTremolo(TremoloTwoChord* item, const LayoutCon
 
         if (!item->userModified()) {
             // user modified trems will be dealt with later
-            ChordLayout::layoutStem(item->chord1(), ctx);
-            ChordLayout::layoutStem(item->chord2(), ctx);
+            const bool c1CrossDelta = item->chord1()->stem() && item->chord1()->stem()->ldata()->crossStaffLaidOut;
+            const bool c2CrossDelta = item->chord2()->stem() && item->chord2()->stem()->ldata()->crossStaffLaidOut;
+            ChordLayout::layoutStem(item->chord1(), ctx, c1CrossDelta);
+            ChordLayout::layoutStem(item->chord2(), ctx, c2CrossDelta);
         }
     }
 
@@ -305,8 +327,10 @@ void TremoloLayout::layoutTwoNotesTremolo(TremoloTwoChord* item, const LayoutCon
         item->endAnchor().setY(endY);
         item->mutldata()->setAnchors(item->startAnchor(), item->endAnchor());
 
-        ChordLayout::layoutStem(item->chord1(), ctx);
-        ChordLayout::layoutStem(item->chord2(), ctx);
+        const bool c1CrossDelta = item->chord1()->stem() && item->chord1()->stem()->ldata()->crossStaffLaidOut;
+        const bool c2CrossDelta = item->chord2()->stem() && item->chord2()->stem()->ldata()->crossStaffLaidOut;
+        ChordLayout::layoutStem(item->chord1(), ctx, c1CrossDelta);
+        ChordLayout::layoutStem(item->chord2(), ctx, c2CrossDelta);
 
         createBeamSegments(item, ctx);
         return;

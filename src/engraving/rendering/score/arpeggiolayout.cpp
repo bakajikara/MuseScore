@@ -29,6 +29,7 @@
 #include "dom/segment.h"
 #include "dom/staff.h"
 
+#include "chordlayout.h"
 #include "tlayout.h"
 
 using namespace mu::engraving;
@@ -43,7 +44,25 @@ void ArpeggioLayout::layoutArpeggio2(Arpeggio* item, LayoutContext& ctx)
         return;
     }
 
+    Chord* chord = item->chord();
+    if (chord && chord->hasCrossStaffNotes()) {
+        Note* upNote = chord->upNote();
+        item->mutldata()->setPosY(upNote->pos().y() + chord->staffYDelta(upNote->vStaffIdx()) - upNote->headHeight() * 0.5);
+    }
+
     TLayout::layoutItem(item, ctx);
+
+    if (chord && chord->hasCrossStaffNotes()) {
+        ChordLayout::fillShape(chord, chord->mutldata());
+        if (Segment* seg = chord->segment()) {
+            const staff_idx_t staveSpan = (item->track() + item->span() - 1) / VOICES;
+            const staff_idx_t minStaff = std::min(item->staffIdx(), chord->minVStaffIdx());
+            const staff_idx_t maxStaff = std::max(staveSpan, chord->maxVStaffIdx());
+            for (staff_idx_t staffIdx = minStaff; staffIdx <= maxStaff; ++staffIdx) {
+                seg->createShape(staffIdx);
+            }
+        }
+    }
 }
 
 //
@@ -139,6 +158,11 @@ void ArpeggioLayout::clearAccidentals(Arpeggio* item, LayoutContext& ctx)
     double arpX = arpShape.right();
     double largestOverlap = 0.0;
 
+    const Note* startUpNote = item->chord()->upNote();
+    const Note* endDownNote = endChord->downNote();
+    const staff_idx_t arpMinStaff = std::min(item->chord()->minVStaffIdx(), endChord->minVStaffIdx());
+    const staff_idx_t arpMaxStaff = std::max(item->chord()->maxVStaffIdx(), endChord->maxVStaffIdx());
+
     for (track_idx_t track = trackRange.startTrack; track < trackRange.endTrack; ++track) {
         EngravingItem* e = seg->element(track);
         if (!e || !e->isChord()) {
@@ -148,66 +172,85 @@ void ArpeggioLayout::clearAccidentals(Arpeggio* item, LayoutContext& ctx)
         Chord* chord = toChord(e);
         // Only check chords the arpeggio doesn't span on staves the arpeggios span
         // We already calculated the gap between chords it does span in ChordLayout::layoutPitched
+        const Note* chordUpNote = chord->upNote();
+        const Note* chordDownNote = chord->downNote();
         bool aboveStart
-            = std::make_pair(chord->vStaffIdx(), chord->downLine()) < std::make_pair(item->vStaffIdx(), item->chord()->upLine());
-        bool belowEnd = std::make_pair(chord->vStaffIdx(), chord->upLine()) > std::make_pair(endChord->vStaffIdx(), endChord->downLine());
+            = std::make_pair(chordDownNote->vStaffIdx(), chordDownNote->line())
+              < std::make_pair(startUpNote->vStaffIdx(), startUpNote->line());
+        bool belowEnd
+            = std::make_pair(chordUpNote->vStaffIdx(), chordUpNote->line())
+              > std::make_pair(endDownNote->vStaffIdx(), endDownNote->line());
 
-        if ((chord->spanArpeggio() == item && !(aboveStart || belowEnd)) || chord->vStaffIdx() < item->vStaffIdx()
-            || chord->vStaffIdx() > endChord->vStaffIdx()) {
+        if ((chord->spanArpeggio() == item && !(aboveStart || belowEnd))
+            || chord->maxVStaffIdx() < arpMinStaff || chord->minVStaffIdx() > arpMaxStaff) {
             continue;
         }
 
-        // We don't know the distance between staves, so our arpeggio's height is currently unknown if it spans staves
-        // To make sure we spot collisions with non-arpeggio accidentals, extend arpeggio upwards/downwards a large amount
-        // depending on if they are the end/start of the arpeggio respectively.
-        // This is to find collisions between chords outside the arpeggios track span, but within its "visual span"
-        Shape curArpShape = arpShape;
-        staff_idx_t staffIdx = chord->vStaffIdx();
-        if (staffIdx == item->chord()->vStaffIdx() && item->crossStaff()) {
-            // Arpeggio doesn't end on this staff, so extend downwards
-            curArpShape.addBBox(RectF(curArpShape.bbox().bottomLeft().x(), curArpShape.bbox().bottomLeft().y(),
-                                      curArpShape.bbox().width(), ARBITRARY_ARPEGGIO_LENGTH));
-        } else if (staffIdx == endChord->vStaffIdx() && item->crossStaff()) {
-            // Arpeggio doesn't start on this staff so move to last note and extend upwards
-            curArpShape.translate(PointF(0.0, endChord->downNote()->pagePos().y() - item->pagePos().y()));
-            curArpShape.addBBox(RectF(curArpShape.bbox().topLeft().x(), curArpShape.bbox().topLeft().y() - ARBITRARY_ARPEGGIO_LENGTH,
-                                      curArpShape.bbox().width(), ARBITRARY_ARPEGGIO_LENGTH));
-        }
-
-        Shape chordShape = chord->shape();
-        chordShape.translate(chord->pagePos());
-        // Remove any element which isn't an accidental the arpeggio intersects
-        chordShape.remove_if([curArpShape, arpeggioAccidentalDistance, arpeggioLedgerDistance](ShapeElement& shapeElement) {
-            if (!shapeElement.item()
-                || !(shapeElement.item()->isAccidental() || shapeElement.item()->isLedgerLine())) {
-                return true;
+        const staff_idx_t checkMinStaff = std::max(arpMinStaff, chord->minVStaffIdx());
+        const staff_idx_t checkMaxStaff = std::min(arpMaxStaff, chord->maxVStaffIdx());
+        for (staff_idx_t staffIdx = checkMinStaff; staffIdx <= checkMaxStaff; ++staffIdx) {
+            if (chord->hasCrossStaffNotes() && !chord->hasNotesOnStaff(staffIdx)) {
+                continue;
             }
-            if (shapeElement.item()->isAccidental()) {
-                // Pad accidentals with Sid::arpeggioAccidentalDistance either side
-                shapeElement.setTopLeft(PointF(shapeElement.topLeft().x() - arpeggioAccidentalDistance, shapeElement.topLeft().y()));
-                shapeElement.setWidth(shapeElement.width() + 2 * arpeggioAccidentalDistance);
-            } else if (shapeElement.item()->isLedgerLine()) {
-                shapeElement.setTopLeft(PointF(shapeElement.topLeft().x() - arpeggioLedgerDistance, shapeElement.topLeft().y()));
-                shapeElement.setWidth(shapeElement.width() + 2 * arpeggioLedgerDistance);
+
+            // We don't know the distance between staves, so our arpeggio's height is currently unknown if it spans staves
+            // To make sure we spot collisions with non-arpeggio accidentals, extend arpeggio upwards/downwards a large amount
+            // depending on if they are the end/start of the arpeggio respectively.
+            // This is to find collisions between chords outside the arpeggios track span, but within its "visual span"
+            Shape curArpShape = arpShape;
+            if (item->crossStaff() && arpMinStaff != arpMaxStaff) {
+                const RectF arpBox = arpShape.bbox();
+                if (staffIdx == arpMinStaff) {
+                    // Arpeggio doesn't end on this staff, so extend downwards
+                    const double startTop = startUpNote->pagePos().y() - startUpNote->headHeight() * 0.5;
+                    curArpShape = Shape(RectF(arpBox.left(), startTop, arpBox.width(), ARBITRARY_ARPEGGIO_LENGTH), item);
+                } else if (staffIdx == arpMaxStaff) {
+                    // Arpeggio doesn't start on this staff so move to last note and extend upwards
+                    const double endBottom = endDownNote->pagePos().y() + endDownNote->headHeight() * 0.5;
+                    curArpShape = Shape(RectF(arpBox.left(), endBottom - ARBITRARY_ARPEGGIO_LENGTH, arpBox.width(),
+                                              ARBITRARY_ARPEGGIO_LENGTH), item);
+                } else {
+                    curArpShape = Shape(RectF(arpBox.left(), -ARBITRARY_ARPEGGIO_LENGTH, arpBox.width(),
+                                              2.0 * ARBITRARY_ARPEGGIO_LENGTH), item);
+                }
             }
-            return !curArpShape.intersects(shapeElement);
-        });
 
-        if (chordShape.empty()) {
-            // No collisions with accidentals
-            continue;
-        }
+            Shape chordShape = chord->hasCrossStaffNotes() ? chord->shapeForStaff(staffIdx) : chord->shape();
+            chordShape.translate(chord->pagePos() + PointF(0.0, chord->staffYDelta(staffIdx)));
+            // Remove any element which isn't an accidental the arpeggio intersects
+            chordShape.remove_if([curArpShape, arpeggioAccidentalDistance, arpeggioLedgerDistance](ShapeElement& shapeElement) {
+                if (!shapeElement.item()
+                    || !(shapeElement.item()->isAccidental() || shapeElement.item()->isLedgerLine())) {
+                    return true;
+                }
+                if (shapeElement.item()->isAccidental()) {
+                    // Pad accidentals with Sid::arpeggioAccidentalDistance either side
+                    shapeElement.setTopLeft(PointF(shapeElement.topLeft().x() - arpeggioAccidentalDistance, shapeElement.topLeft().y()));
+                    shapeElement.setWidth(shapeElement.width() + 2 * arpeggioAccidentalDistance);
+                } else if (shapeElement.item()->isLedgerLine()) {
+                    shapeElement.setTopLeft(PointF(shapeElement.topLeft().x() - arpeggioLedgerDistance, shapeElement.topLeft().y()));
+                    shapeElement.setWidth(shapeElement.width() + 2 * arpeggioLedgerDistance);
+                }
+                return !curArpShape.intersects(shapeElement);
+            });
 
-        double chordX = chordShape.left();
-        double diff = chordX - arpX;
+            if (chordShape.empty()) {
+                // No collisions with accidentals
+                continue;
+            }
 
-        if (!muse::RealIsNull(diff)) {
-            double inset = insetDistance(item, ctx, item->mag(), chord);
-            largestOverlap = std::min(largestOverlap, diff + inset);
+            double chordX = chordShape.left();
+            double diff = chordX - arpX;
+
+            if (!muse::RealIsNull(diff)) {
+                double inset = insetDistance(item, ctx, item->mag(), chord);
+                largestOverlap = std::min(largestOverlap, diff + inset);
+            }
         }
     }
     if (!muse::RealIsNull(largestOverlap)) {
         item->mutldata()->moveX(largestOverlap);
+        ChordLayout::fillShape(item->chord(), item->chord()->mutldata());
     }
 }
 
@@ -253,11 +296,10 @@ double ArpeggioLayout::insetDistance(const Arpeggio* item, const LayoutContext& 
     if (EngravingItem* e = seg->element(item->endTrack())) {
         endChord = e->isChord() ? toChord(e) : endChord;
     }
-    bool arpStartStave = chord->vStaffIdx() == item->vStaffIdx();
-    bool arpEndStave = chord->vStaffIdx() == endChord->vStaffIdx();
-
-    double arpeggioTop = arpStartStave ? insetTop(item, item->chord()) * mag_ : -ARBITRARY_ARPEGGIO_LENGTH;
-    double arpeggioBottom = arpEndStave ? insetBottom(item, endChord) * mag_ : ARBITRARY_ARPEGGIO_LENGTH;
+    const staff_idx_t arpStartStaff = item->chord()->upNote()->vStaffIdx();
+    const staff_idx_t arpEndStaff = endChord->downNote()->vStaffIdx();
+    const double startInsetTop = insetTop(item, item->chord()) * mag_;
+    const double endInsetBottom = insetBottom(item, endChord) * mag_;
 
     ArpeggioType type = item->arpeggioType();
     bool hasTopArrow = type == ArpeggioType::UP
@@ -273,6 +315,9 @@ double ArpeggioLayout::insetDistance(const Arpeggio* item, const LayoutContext& 
             bool currentIsFurtherX = accidental->x() < furthestAccidental->x();
             bool currentIsSameX = accidental->x() == furthestAccidental->x();
             auto accidentalBbox = item->symBbox(accidental->symId());
+            const staff_idx_t accStaff = accidental->note()->vStaffIdx();
+            const double arpeggioTop = accStaff == arpStartStaff ? startInsetTop : -ARBITRARY_ARPEGGIO_LENGTH;
+            const double arpeggioBottom = accStaff == arpEndStaff ? endInsetBottom : ARBITRARY_ARPEGGIO_LENGTH;
             double currentTop = accidental->note()->pos().y() + accidentalBbox.top() * mag_;
             double currentBottom = accidental->note()->pos().y() + accidentalBbox.bottom() * mag_;
             bool collidesWithTop = currentTop <= arpeggioTop && hasTopArrow;
@@ -294,6 +339,9 @@ double ArpeggioLayout::insetDistance(const Arpeggio* item, const LayoutContext& 
                            - ctx.conf().styleAbsolute(Sid::arpeggioAccidentalDistanceMin)) * mag_;
 
     RectF bbox = item->symBbox(furthestAccidental->symId());
+    const staff_idx_t furthestStaff = furthestAccidental->note()->vStaffIdx();
+    const double arpeggioTop = furthestStaff == arpStartStaff ? startInsetTop : -ARBITRARY_ARPEGGIO_LENGTH;
+    const double arpeggioBottom = furthestStaff == arpEndStaff ? endInsetBottom : ARBITRARY_ARPEGGIO_LENGTH;
     double center = furthestAccidental->note()->pos().y() * mag_;
     double top = center + bbox.top() * mag_;
     double bottom = center + bbox.bottom() * mag_;
@@ -310,7 +358,8 @@ double ArpeggioLayout::insetDistance(const Arpeggio* item, const LayoutContext& 
 double ArpeggioLayout::computeHeight(const Arpeggio* item)
 {
     Chord* chord = item->chord();
-    double y = chord->upNote()->pagePos().y() - chord->upNote()->headHeight() * .5;
+    Note* upNote = chord->upNote();
+    double y = upNote->pagePos().y() - upNote->headHeight() * .5;
 
     Note* downNote = chord->downNote();
     EngravingItem* e = chord->segment()->element(item->track() + item->span() - 1);
@@ -318,6 +367,9 @@ double ArpeggioLayout::computeHeight(const Arpeggio* item)
         downNote = toChord(e)->downNote();
     }
     double h = downNote->pagePos().y() + downNote->headHeight() * .5 - y;
+    if (upNote->vStaffIdx() != downNote->vStaffIdx()) {
+        h = std::max(h, upNote->headHeight());
+    }
     return h;
 }
 

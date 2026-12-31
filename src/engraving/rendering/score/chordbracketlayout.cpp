@@ -87,8 +87,8 @@ ChordBracketLayout::BracketVisualSpan ChordBracketLayout::bracketVisualSpan(cons
         return chord->pos().y() + note->pos().y() + note->ldata()->bbox().bottom();
     };
 
-    const staff_idx_t startStaff = startChord->vStaffIdx();
-    const staff_idx_t endStaff = endChord->vStaffIdx();
+    const staff_idx_t startStaff = startChord->upNote()->vStaffIdx();
+    const staff_idx_t endStaff = endChord->downNote()->vStaffIdx();
 
     const double spatium = bracket->spatium();
     const double lineWidth = bracket->style().styleAbsolute(Sid::chordBracketLineWidth);
@@ -184,22 +184,30 @@ void ChordBracketLayout::layoutHorizontal(ChordBracket* bracket)
         }
 
         Chord* chord = toChord(item);
-        Shape chordShape = chord->shape();
-        chordShape.removeTypes({ ElementType::CHORD_BRACKET });
-        chordShape.translate(chord->pos());
-        if (chordShape.empty()) {
-            continue;
-        }
+        const staff_idx_t minStaff = chord->hasCrossStaffNotes() ? chord->minVStaffIdx() : chord->vStaffIdx();
+        const staff_idx_t maxStaff = chord->hasCrossStaffNotes() ? chord->maxVStaffIdx() : chord->vStaffIdx();
+        for (staff_idx_t st = minStaff; st <= maxStaff; ++st) {
+            if (chord->hasCrossStaffNotes() && !chord->hasNotesOnStaff(st)) {
+                continue;
+            }
 
-        Shape bracketShape = bracketCollisionShape(bracket, span, chord->vStaffIdx(), baseX);
-        if (bracketShape.empty()) {
-            continue;
-        }
+            Shape chordShape = chord->hasCrossStaffNotes() ? chord->shapeForStaff(st) : chord->shape();
+            chordShape.removeTypes({ ElementType::CHORD_BRACKET });
+            chordShape.translate(chord->pos());
+            if (chordShape.empty()) {
+                continue;
+            }
 
-        const double distance = bracket->rightSide()
-                                ? HorizontalSpacing::minHorizontalDistance(chordShape, bracketShape, bracket->spatium())
-                                : HorizontalSpacing::minHorizontalDistance(bracketShape, chordShape, bracket->spatium());
-        requiredDistance = std::max(requiredDistance, distance);
+            Shape bracketShape = bracketCollisionShape(bracket, span, st, baseX);
+            if (bracketShape.empty()) {
+                continue;
+            }
+
+            const double distance = bracket->rightSide()
+                                    ? HorizontalSpacing::minHorizontalDistance(chordShape, bracketShape, bracket->spatium())
+                                    : HorizontalSpacing::minHorizontalDistance(bracketShape, chordShape, bracket->spatium());
+            requiredDistance = std::max(requiredDistance, distance);
+        }
     }
 
     bracket->mutldata()->setPosX(bracket->rightSide() ? requiredDistance : -requiredDistance);

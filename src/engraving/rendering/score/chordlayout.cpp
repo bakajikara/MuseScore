@@ -259,9 +259,12 @@ void ChordLayout::layoutPitched(Chord* item, LayoutContext& ctx)
         }
 
         // If a note is covered in the voice span but located outside the visual span of the arpeggio calculate accidental offset later
+        const Note* startUpNote = spanArp->chord()->upNote();
+        Note* endDownNote = endChord->downNote();
         bool aboveStart
-            = std::make_pair(item->vStaffIdx(), item->downLine()) < std::make_pair(spanArp->vStaffIdx(), spanArp->chord()->upLine());
-        bool belowEnd = std::make_pair(item->vStaffIdx(), item->upLine()) > std::make_pair(endChord->vStaffIdx(), endChord->downLine());
+            = std::make_pair(downnote->vStaffIdx(), downnote->line()) < std::make_pair(startUpNote->vStaffIdx(), startUpNote->line());
+        bool belowEnd
+            = std::make_pair(upnote->vStaffIdx(), upnote->line()) > std::make_pair(endDownNote->vStaffIdx(), endDownNote->line());
 
         if (!(aboveStart || belowEnd)) {
             ElementType elType = spanArp->type();
@@ -273,11 +276,24 @@ void ChordLayout::layoutPitched(Chord* item, LayoutContext& ctx)
 
             double gapSize = arpeggioNoteDistance;
 
+            auto hasLedgerOnOwnStaff = [&](const Note* n) {
+                const Staff* noteStaff = item->staff() && item->score() ? item->score()->staff(n->vStaffIdx()) : item->staff();
+                const int lines = noteStaff ? noteStaff->lines(n->tick()) : 5;
+                return n->line() > lines * 2 - 1 || n->line() < firstLedgerAbove;
+            };
+
             if (leftNote && muse::RealIsNull(leftNote->x())) {
-                if (downnote->line() > firstLedgerBelow || upnote->line() < firstLedgerAbove) {
+                if (item->hasCrossStaffNotes()) {
+                    for (const Note* n : notes) {
+                        if (hasLedgerOnOwnStaff(n)) {
+                            gapSize = arpeggioLedgerDistance + ctx.conf().styleS(Sid::ledgerLineLength).val() * item->spatium();
+                            break;
+                        }
+                    }
+                } else if (downnote->line() > firstLedgerBelow || upnote->line() < firstLedgerAbove) {
                     gapSize = arpeggioLedgerDistance + ctx.conf().styleS(Sid::ledgerLineLength).val() * item->spatium();
                 }
-            } else if (leftNote && (leftNote->line() > firstLedgerBelow || leftNote->line() < firstLedgerAbove)) {
+            } else if (leftNote && hasLedgerOnOwnStaff(leftNote)) {
                 gapSize = arpeggioLedgerDistance + ctx.conf().styleS(Sid::ledgerLineLength).val() * item->spatium();
             }
 
@@ -304,8 +320,6 @@ void ChordLayout::layoutPitched(Chord* item, LayoutContext& ctx)
                 item->arpeggio()->mutldata()->setPosY(y1);
             }
 
-            Note* endDownNote = endChord->downNote();
-
             // If last chord in arpeggio, set x
             if (endDownNote->track() == item->track()) {
                 // Amount to move arpeggio from it's parent chord to factor in chords further to the left
@@ -316,6 +330,21 @@ void ChordLayout::layoutPitched(Chord* item, LayoutContext& ctx)
                 spanArp->mutldata()->setPosX(offset);
                 if (spanArp->visible()) {
                     lllMax = std::max(lllMax, offset);
+                }
+            }
+        }
+    }
+
+    if (Arpeggio* ownArp = item->arpeggio(); ownArp && ownArp->span() > 1) {
+        const staff_idx_t itemLastStaff = item->lastShownVStaffIdx();
+        if (const Segment* seg = item->segment()) {
+            for (track_idx_t tr = item->track() + 1; tr <= ownArp->endTrack(); ++tr) {
+                EngravingItem* otherEl = seg->element(tr);
+                if (otherEl && otherEl->isChord()) {
+                    Chord* otherChord = toChord(otherEl);
+                    if (otherChord->spanArpeggio() == ownArp && otherChord->lastShownVStaffIdx() < itemLastStaff) {
+                        TLayout::layoutItem(otherChord, ctx);
+                    }
                 }
             }
         }
@@ -945,20 +974,31 @@ void ChordLayout::layoutArticulations(Chord* item, LayoutContext& ctx)
         }
 
         if (bottom) {
+            const staff_idx_t targetStaff = item->hasCrossStaffNotes() ? item->downNote()->vStaffIdx() : item->vStaffIdx();
+            const StaffType* targetStaffType = targetStaff != item->vStaffIdx()
+                                               ? item->score()->staff(targetStaff)->staffTypeForElement(item)
+                                               : staffType;
+            const double targetLineDist = targetStaff != item->vStaffIdx()
+                                          ? _spatium * targetStaffType->lineDistance().val() / 2
+                                          : _lineDist;
+            const double yDelta = item->staffYDelta(targetStaff);
             if (!headSide && item->stem()) {
-                double stemBottom = item->stem()->ldata()->bbox().translated(item->stem()->pos()).bottom();
+                const double stemYDelta = item->stem()->ldata()->crossStaffLaidOut
+                                          ? item->stem()->ldata()->crossStaffEndYDelta
+                                          : 0.0;
+                double stemBottom = item->stem()->ldata()->bbox().translated(item->stem()->pos()).bottom() - stemYDelta;
                 // Check if there's a hook, because the tip of the hook always extends slightly past the end of the stem
                 if (item->hook()) {
-                    y = item->hook()->ldata()->bbox().translated(item->hook()->pos()).bottom();
+                    y = item->hook()->ldata()->bbox().translated(item->hook()->pos()).bottom() - stemYDelta;
                 } else {
-                    y = item->stem()->ldata()->bbox().translated(item->stem()->pos()).bottom();
+                    y = stemBottom;
                 }
-                int line   = round((y + _lineDist) / _lineDist);
-                int lines = 2 * (staffType->lines() - 1);
+                int line   = round((y + targetLineDist) / targetLineDist);
+                int lines = 2 * (targetStaffType->lines() - 1);
                 if (line < lines && !(line % 2)) {
                     line += 1;
                 }
-                double dist = (line * _lineDist) - stemBottom;
+                double dist = (line * targetLineDist) - stemBottom;
                 bool hasBeam = item->beam() || (item->tremoloTwoChord());
                 if (line < lines && hasBeam && dist < stemSideDistance) {
                     // beams can give stems weird unpredictable lengths, so we should enforce min
@@ -968,16 +1008,17 @@ void ChordLayout::layoutArticulations(Chord* item, LayoutContext& ctx)
                     line = std::min(line + 2, lines);
                 }
                 if (line < lines) {        // align between staff lines
-                    y = line * _lineDist;
+                    y = line * targetLineDist;
                     y -= a->height() * .5;
                 } else if (line == lines) {
-                    y = stemSideDistance + (lines * _lineDist);
+                    y = stemSideDistance + (lines * targetLineDist);
                 } else {
                     y += stemSideDistance;
                 }
+                y += yDelta;
             } else {
                 x = centerX(item);
-                int lines = (staffType->lines() - 1) * 2;
+                int lines = (targetStaffType->lines() - 1) * 2;
                 int line = std::max(item->downLine(), -1);
                 bool adjustArtic = (a->up() && hasStaffArticsUp) || (!a->up() && hasStaffArticsDown);
                 if (keepArticsTogether && adjustArtic && numCloseArtics > 0) {
@@ -987,7 +1028,7 @@ void ChordLayout::layoutArticulations(Chord* item, LayoutContext& ctx)
                     if (leaveTieSpace && line % 2) {
                         line += 1;
                     }
-                    y = ((line & ~1) + 3) * _lineDist;
+                    y = ((line & ~1) + 3) * targetLineDist;
                     y -= a->height() * .5;
                 } else {
                     y = item->downPos() + 0.5 * item->downNote()->headHeight() + headSideDistance;
@@ -995,11 +1036,12 @@ void ChordLayout::layoutArticulations(Chord* item, LayoutContext& ctx)
                         y += a->isStaccato() ? staccatoAdditionalTieDistance : tenutoAdditionalTieDistance;
                     }
                 }
+                y += yDelta;
             }
             if (prevVisibleArticulation && (prevVisibleArticulation->up() == a->up())) {
-                int staffBottom = (staffType->lines() - 2) * 2;
+                int staffBottom = (targetStaffType->lines() - 2) * 2;
                 if ((headSide && item->downLine() < staffBottom)
-                    || (!headSide && !muse::RealIsEqualOrMore(y, (staffBottom + 1) * _lineDist))) {
+                    || (!headSide && !muse::RealIsEqualOrMore(y - yDelta, (staffBottom + 1) * targetLineDist))) {
                     y += _spatium;
                 } else {
                     y += prevVisibleArticulation->height() + minDist;
@@ -1007,19 +1049,30 @@ void ChordLayout::layoutArticulations(Chord* item, LayoutContext& ctx)
             }
             // center symbol
         } else { // topside
+            const staff_idx_t targetStaff = item->hasCrossStaffNotes() ? item->upNote()->vStaffIdx() : item->vStaffIdx();
+            const StaffType* targetStaffType = targetStaff != item->vStaffIdx()
+                                               ? item->score()->staff(targetStaff)->staffTypeForElement(item)
+                                               : staffType;
+            const double targetLineDist = targetStaff != item->vStaffIdx()
+                                          ? _spatium * targetStaffType->lineDistance().val() / 2
+                                          : _lineDist;
+            const double yDelta = item->staffYDelta(targetStaff);
             if (!headSide && item->stem()) {
-                double stemTop = item->stem()->ldata()->bbox().translated(item->stem()->pos()).top();
+                const double stemYDelta = item->stem()->ldata()->crossStaffLaidOut
+                                          ? item->stem()->ldata()->crossStaffEndYDelta
+                                          : 0.0;
+                double stemTop = item->stem()->ldata()->bbox().translated(item->stem()->pos()).top() - stemYDelta;
                 // Check if there's a hook, because the tip of the hook always extends slightly past the end of the stem
                 if (item->hook()) {
-                    y = item->hook()->ldata()->bbox().translated(item->hook()->pos()).top();
+                    y = item->hook()->ldata()->bbox().translated(item->hook()->pos()).top() - stemYDelta;
                 } else {
-                    y = item->stem()->ldata()->bbox().translated(item->stem()->pos()).top();
+                    y = stemTop;
                 }
-                int line = round((y - _lineDist) / _lineDist);
+                int line = round((y - targetLineDist) / targetLineDist);
                 if (line > 0 && !(line % 2)) {
                     line -= 1;
                 }
-                double dist = stemTop - (line * _lineDist);
+                double dist = stemTop - (line * targetLineDist);
                 bool hasBeam = item->beam() || item->tremoloTwoChord();
                 if (line > 0 && hasBeam && dist < stemSideDistance) {
                     // beams can give stems weird unpredictable lengths, so we should enforce min
@@ -1030,16 +1083,17 @@ void ChordLayout::layoutArticulations(Chord* item, LayoutContext& ctx)
                 }
 
                 if (line > 0) {        // align between staff lines
-                    y = line * _lineDist;
+                    y = line * targetLineDist;
                     y += a->height() * .5;
                 } else if (line == 0) {
                     y = -stemSideDistance;
                 } else {
                     y -= stemSideDistance;
                 }
+                y += yDelta;
             } else {
                 x = centerX(item);
-                int lines = (staffType->lines() - 1) * 2;
+                int lines = (targetStaffType->lines() - 1) * 2;
                 int line = std::min(item->upLine(), lines + 1);
                 bool adjustArtic = (a->up() && hasStaffArticsUp) || (!a->up() && hasStaffArticsDown);
                 if (keepArticsTogether && adjustArtic && numCloseArtics > 0) {
@@ -1049,7 +1103,7 @@ void ChordLayout::layoutArticulations(Chord* item, LayoutContext& ctx)
                     if (leaveTieSpace && line % 2) {
                         line -= 1;
                     }
-                    y = (((line + 1) & ~1) - 3) * _lineDist;
+                    y = (((line + 1) & ~1) - 3) * targetLineDist;
                     y += a->height() * .5;
                 } else {
                     y = item->upPos() - 0.5 * item->downNote()->headHeight() - headSideDistance;
@@ -1057,9 +1111,10 @@ void ChordLayout::layoutArticulations(Chord* item, LayoutContext& ctx)
                         y -= a->isStaccato() ? staccatoAdditionalTieDistance : tenutoAdditionalTieDistance;
                     }
                 }
+                y += yDelta;
             }
             if (prevVisibleArticulation && (prevVisibleArticulation->up() == a->up())) {
-                if ((headSide && item->upLine() > 2) || (!headSide && !muse::RealIsEqualOrLess(y, 0.0))) {
+                if ((headSide && item->upLine() > 2) || (!headSide && !muse::RealIsEqualOrLess(y - yDelta, 0.0))) {
                     y -= item->spatium();
                 } else {
                     y -= prevVisibleArticulation->height() + minDist;
@@ -1121,11 +1176,48 @@ void ChordLayout::layoutArticulations2(Chord* item, LayoutContext& ctx, bool lay
     double noteDist = ctx.conf().styleAbsolute(Sid::propertyDistanceHead) * mag;
     double yOffset = item->staffOffsetY();
 
-    double chordTopY = item->upPos() - 0.5 * item->upNote()->headHeight() + yOffset;       // note position of highest note
-    double chordBotY = item->downPos() + 0.5 * item->upNote()->headHeight() + yOffset;     // note position of lowest note
+    const staff_idx_t minStaff = item->hasCrossStaffNotes() ? item->minVStaffIdx() : item->vStaffIdx();
+    const staff_idx_t maxStaff = item->hasCrossStaffNotes() ? item->maxVStaffIdx() : item->vStaffIdx();
+    const double minStaffYDelta = item->staffYDelta(minStaff);
+    const double maxStaffYDelta = item->staffYDelta(maxStaff);
 
-    double staffTopY = -staffDist + yOffset;
-    double staffBotY = item->staff()->staffHeight(item->tick()) + staffDist + yOffset;
+    if (item->hasCrossStaffNotes()) {
+        if (Measure* meas = item->measure()) {
+            System* sys = meas->system();
+            Segment* seg = item->segment();
+            std::vector<staff_idx_t> clearStaves = { minStaff };
+            if (maxStaff != minStaff) {
+                clearStaves.push_back(maxStaff);
+            }
+            if (item->vStaffIdx() != minStaff && item->vStaffIdx() != maxStaff) {
+                clearStaves.push_back(item->vStaffIdx());
+            }
+            for (Articulation* a : item->articulations()) {
+                if ((layoutOnCrossBeamSide && !a->isOnCrossBeamSide()) || a->isLaissezVib()) {
+                    continue;
+                }
+                auto pred = [a](ShapeElement& sh) { return sh.item() == a; };
+                for (staff_idx_t stIdx : clearStaves) {
+                    if (sys && stIdx < sys->staves().size()) {
+                        Skyline& sk = sys->staff(stIdx)->skyline();
+                        sk.north().remove_if(pred);
+                        sk.south().remove_if(pred);
+                    }
+                    if (seg && stIdx < seg->shapes().size()) {
+                        seg->staffShape(stIdx).remove_if(pred);
+                    }
+                }
+            }
+        }
+    }
+
+    double chordTopY = item->upPos() + item->staffYDelta(item->upNote()->vStaffIdx())
+                       - 0.5 * item->upNote()->headHeight() + yOffset;       // note position of highest note
+    double chordBotY = item->downPos() + item->staffYDelta(item->downNote()->vStaffIdx())
+                       + 0.5 * item->upNote()->headHeight() + yOffset;     // note position of lowest note
+
+    double staffTopY = minStaffYDelta - staffDist + yOffset;
+    double staffBotY = maxStaffYDelta + item->score()->staff(maxStaff)->staffHeight(item->tick()) + staffDist + yOffset;
 
     // avoid collisions of staff articulations with chord notes:
     // gap between note and staff articulation is distance0 + 0.5 spatium
@@ -1196,8 +1288,9 @@ void ChordLayout::layoutArticulations2(Chord* item, LayoutContext& ctx, bool lay
         if (a->isStaccato()) {
             stacc = a;
         } else if (stacc && a->isAccent() && stacc->up() == a->up()
-                   && (muse::RealIsEqualOrLess(stacc->ldata()->pos().y(), 0.0)
-                       || muse::RealIsEqualOrMore(stacc->ldata()->pos().y(), item->staff()->staffHeight(item->tick())))) {
+                   && (muse::RealIsEqualOrLess(stacc->ldata()->pos().y(), minStaffYDelta)
+                       || muse::RealIsEqualOrMore(stacc->ldata()->pos().y(),
+                                                  maxStaffYDelta + item->score()->staff(maxStaff)->staffHeight(item->tick())))) {
             // obviously, the accent doesn't have a cutout, so this value just artificially moves the stacc
             // and accent closer to each other to simulate some kind of kerning. Looks great using all musescore fonts,
             // though there is a possibility that a different font which has vertically-asymmetrical accents
@@ -1219,17 +1312,25 @@ void ChordLayout::layoutArticulations2(Chord* item, LayoutContext& ctx, bool lay
         }
 
         if (!a->isOnCrossBeamSide()) {
+            const staff_idx_t targetStaff = item->hasCrossStaffNotes()
+                                            ? (a->up() ? minStaff : maxStaff)
+                                            : a->vStaffIdx();
+            const double targetYDelta = item->hasCrossStaffNotes()
+                                        ? (a->up() ? minStaffYDelta : maxStaffYDelta)
+                                        : 0.0;
             if (a->layoutCloseToNote()) {
                 Measure* meas = a->measure();
                 System* sys = meas->system();
                 if (sys) {
-                    sys->staff(a->vStaffIdx())->skyline().add(a->shape().translate(a->systemPos() + item->staffOffset()));
+                    sys->staff(targetStaff)->skyline().add(
+                        a->shape().translate(a->systemPos() + item->staffOffset() - PointF(0.0, targetYDelta)));
                 }
             } else {
-                Autoplace::autoplaceSegmentElement(a, a->mutldata(), a->up(), true);
+                Autoplace::autoplaceSegmentElement(a, a->mutldata(), a->up(), true, targetStaff, targetYDelta);
             }
             if (a->addToSkyline()) {
-                a->segment()->staffShape(a->vStaffIdx()).add(a->shape().translated(a->pos() + item->pos() + item->staffOffset()));
+                a->segment()->staffShape(targetStaff).add(
+                    a->shape().translated(a->pos() + item->pos() + item->staffOffset() - PointF(0.0, targetYDelta)));
             }
         }
 
@@ -1270,12 +1371,16 @@ void ChordLayout::layoutArticulations3(Chord* item, Slur* slur, LayoutContext& c
         if (a->layoutCloseToNote() || !a->autoplace() || !slur->addToSkyline()) {
             continue;
         }
+        staff_idx_t articStaff = item->vStaffIdx();
+        if (item->hasCrossStaffNotes()) {
+            articStaff = a->up() ? item->minVStaffIdx() : item->maxVStaffIdx();
+        }
         Shape aShape
             = a->shape().translate(a->pos() + item->pos() + s->pos() + m->pos() + item->staffOffset() + itemStaffPos);
         Shape sShape = ss->shape().translate(ss->pos() + slurStaffPos);
         sShape.removeTypes({ ElementType::HAMMER_ON_PULL_OFF_TEXT });
         double minDist = ctx.conf().styleAbsolute(Sid::articulationMinDistance);
-        bool slurBelowArticulation = a->up() && !(ss->vStaffIdx() < item->vStaffIdx());
+        bool slurBelowArticulation = a->up() && !(ss->vStaffIdx() < articStaff);
         double vertClearance = slurBelowArticulation ? aShape.verticalClearance(sShape) : sShape.verticalClearance(aShape);
         if (vertClearance < minDist) {
             minDist += slur->up()
@@ -1286,8 +1391,12 @@ void ChordLayout::layoutArticulations3(Chord* item, Slur* slur, LayoutContext& c
                 Articulation* aa = *iter2;
                 aa->mutldata()->moveY(minDist);
                 if (itemStaff && aa->addToSkyline()) {
-                    SystemLayout::updateSkylineForElement(aa, m->system(), minDist);
-                    for (ShapeElement& sh : s->staffShape(item->vStaffIdx()).elements()) {
+                    staff_idx_t aaStaff = item->vStaffIdx();
+                    if (item->hasCrossStaffNotes()) {
+                        aaStaff = aa->up() ? item->minVStaffIdx() : item->maxVStaffIdx();
+                    }
+                    SystemLayout::updateSkylineForElement(aa, m->system(), minDist, aaStaff);
+                    for (ShapeElement& sh : s->staffShape(aaStaff).elements()) {
                         if (sh.item() == aa) {
                             sh.translate(0.0, minDist);
                         }
@@ -3845,17 +3954,82 @@ void ChordLayout::layoutChordBaseFingering(Chord* chord, System* system, LayoutC
         }
     }
     for (Fingering* f : fingerings) {
+        Note* n = f->note();
+        const staff_idx_t noteStaffIdx = n->vStaffIdx();
+        SystemLayout::removeElementFromSkyline(f, system, noteStaffIdx);
         TLayout::layoutFingering(f, f->mutldata());
         if (f->addToSkyline()) {
-            Note* n = f->note();
             RectF r
                 = f->ldata()->bbox().translated(f->pos() + n->pos() + n->chord()->pos() + segment->pos() + segment->measure()->pos());
-            system->staff(f->note()->chord()->vStaffIdx())->skyline().add(r, f);
+            system->staff(noteStaffIdx)->skyline().add(r, f);
         }
-        shapesToRecreate.insert(f->staffIdx());
+        shapesToRecreate.insert(noteStaffIdx);
     }
     for (staff_idx_t staffIdx : shapesToRecreate) {
         segment->createShape(staffIdx);
+    }
+}
+
+void ChordLayout::relayoutCrossStaffArticulationsAndFingerings(Chord* chord, System* system, LayoutContext& ctx)
+{
+    if (!chord || !chord->hasCrossStaffNotes() || !system) {
+        return;
+    }
+
+    std::vector<Fingering*> chordBaseFingerings;
+    auto collectFromChord = [&](Chord* ch) {
+        for (Note* n : ch->notes()) {
+            for (EngravingItem* el : n->el()) {
+                if (el->isFingering()) {
+                    Fingering* f = toFingering(el);
+                    if (f->layoutType() == ElementType::CHORD && !f->isOnCrossBeamSide()) {
+                        chordBaseFingerings.push_back(f);
+                    }
+                }
+            }
+        }
+    };
+    for (Chord* gc : chord->graceNotes()) {
+        collectFromChord(gc);
+    }
+    collectFromChord(chord);
+
+    if (chord->articulations().empty() && chordBaseFingerings.empty()) {
+        return;
+    }
+
+    Segment* seg = chord->segment();
+    const staff_idx_t minStaff = chord->minVStaffIdx();
+    const staff_idx_t maxStaff = chord->maxVStaffIdx();
+    const size_t nSysStaves = system->staves().size();
+
+    for (Articulation* a : chord->articulations()) {
+        if (a->isOnCrossBeamSide()) {
+            continue;
+        }
+        const staff_idx_t oldStaff = a->up() ? minStaff : maxStaff;
+        if (oldStaff < nSysStaves) {
+            SystemLayout::removeElementFromSkyline(a, system, oldStaff);
+        }
+        if (seg && oldStaff < static_cast<const Segment*>(seg)->shapes().size()) {
+            seg->staffShape(oldStaff).remove_if([a](const ShapeElement& sh) {
+                return sh.item() == a;
+            });
+        }
+    }
+    for (Fingering* f : chordBaseFingerings) {
+        const Note* n = f->note();
+        if (n && n->vStaffIdx() < nSysStaves) {
+            SystemLayout::removeElementFromSkyline(f, system, n->vStaffIdx());
+        }
+    }
+
+    if (!chord->articulations().empty()) {
+        layoutArticulations(chord, ctx);
+        layoutArticulations2(chord, ctx);
+    }
+    if (!chordBaseFingerings.empty()) {
+        layoutChordBaseFingering(chord, system, ctx);
     }
 }
 
@@ -4339,7 +4513,7 @@ void ChordLayout::fillShape(const Chord* item, ChordRest::LayoutData* ldata)
                 continue;
             }
             const bool touchesStaff = item->hasNotesOnStaff(staffIdx)
-                                      || (stem && staffIdx > minStaff && staffIdx < maxStaff);
+                                      || ((stem || arpeggio) && staffIdx > minStaff && staffIdx < maxStaff);
             if (!touchesStaff) {
                 continue;
             }
@@ -4410,6 +4584,38 @@ static Shape buildCrossStaffShapeForStaff(const Chord* item, staff_idx_t staffId
             }
         }
         addPiercingStemStripToShape(shape, item, stem, stemBbox, staffIdx);
+    }
+
+    const Arpeggio* arpeggio = item->arpeggio();
+    if (arpeggio && arpeggio->addToSkyline() && arpeggio->ldata()->isSetShape()
+        && !item->notes().empty() && staffIdx >= item->minVStaffIdx() && staffIdx <= item->maxVStaffIdx()) {
+        const RectF arpBbox = arpeggio->shape().bbox();
+        const Staff* st = item->score() ? item->score()->staff(staffIdx) : nullptr;
+        const double staffHeight = st ? (st->lines(item->tick()) - 1) * st->lineDistance(item->tick()) * item->spatium() : 0.0;
+        double top = 0.0;
+        double bottom = staffHeight;
+        if (staffIdx == item->minVStaffIdx()) {
+            const Note* upN = item->upNote();
+            top = upN->pos().y() - upN->headHeight() * 0.5 + arpeggio->ldata()->top;
+            bottom = std::max(staffHeight, top + upN->headHeight());
+            for (const Note* note : item->notes()) {
+                if (note->vStaffIdx() == staffIdx) {
+                    bottom = std::max(bottom, note->pos().y() + note->headHeight() * 0.5);
+                }
+            }
+        } else if (staffIdx == item->maxVStaffIdx()) {
+            const Note* downN = item->downNote();
+            bottom = downN->pos().y() + downN->headHeight() * 0.5 + arpeggio->userLen2();
+            top = std::min(0.0, downN->pos().y() - downN->headHeight() * 0.5);
+            for (const Note* note : item->notes()) {
+                if (note->vStaffIdx() == staffIdx) {
+                    top = std::min(top, note->pos().y() - note->headHeight() * 0.5);
+                }
+            }
+        }
+        if (bottom > top) {
+            shape.add(RectF(arpeggio->pos().x() + arpBbox.left(), top, arpBbox.width(), bottom - top), arpeggio);
+        }
     }
 
     return shape;

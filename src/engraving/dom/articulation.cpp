@@ -696,7 +696,7 @@ bool Articulation::isOnCrossBeamSide() const
         return false;
     }
     Chord* chord = toChord(cr);
-    return chord->beam() && (chord->beam()->cross() || chord->staffMove() != 0) && (up() == chord->up());
+    return chord->beam() && (chord->beam()->cross() || chord->staffMove() != 0 || chord->hasCrossStaffNotes()) && (up() == chord->up());
 }
 
 staff_idx_t Articulation::vStaffIdx() const

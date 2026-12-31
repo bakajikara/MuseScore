@@ -2665,9 +2665,9 @@ void Segment::createShape(staff_idx_t staffIdx)
             }
         } else if (e->isChord()) {
             const Chord* chord = toChord(e);
-            const bool piercedByStem = chord->hasCrossStaffNotes() && chord->stem()
-                                       && staffIdx > chord->minVStaffIdx() && staffIdx < chord->maxVStaffIdx();
-            if (chord->hasNotesOnStaff(staffIdx) || piercedByStem) {
+            const bool piercedByStemOrArpeggio = chord->hasCrossStaffNotes() && (chord->stem() || chord->arpeggio())
+                                                 && staffIdx > chord->minVStaffIdx() && staffIdx < chord->maxVStaffIdx();
+            if (chord->hasNotesOnStaff(staffIdx) || piercedByStemOrArpeggio) {
                 setVisible(true);
                 if (chord->addToSkyline()) {
                     const StaffLines* sl = measure() && staffIdx < measure()->mstaves().size()

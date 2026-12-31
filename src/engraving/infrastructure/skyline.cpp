@@ -112,7 +112,19 @@ void Skyline::add(const ShapeElement& r)
     if (item && (item->isArpeggio() || item->isChordBracket())) {
         const Arpeggio* arpeggio = toArpeggio(item);
         if (arpeggio->crossStaff()) {
-            crossSouth = true;
+            const Chord* chord = arpeggio->chord();
+            if (chord && chord->hasCrossStaffNotes()) {
+                const staff_idx_t targetStaff = m_staffIdx != muse::nidx ? m_staffIdx : chord->vStaffIdx();
+                if (chord->minVStaffIdx() < targetStaff) {
+                    crossNorth = true;
+                }
+                if (chord->maxVStaffIdx() > targetStaff
+                    || (arpeggio->track() + arpeggio->span() - 1) / VOICES > targetStaff) {
+                    crossSouth = true;
+                }
+            } else {
+                crossSouth = true;
+            }
         }
     }
     if (!crossNorth) {

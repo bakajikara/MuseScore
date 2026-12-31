@@ -894,7 +894,9 @@ void TLayout::layoutArpeggio(const Arpeggio* item, Arpeggio::LayoutData* ldata, 
     Chord* chord = item->chord();
     Segment* seg = chord->segment();
     staff_idx_t staveSpan = (item->track() + item->span() - 1) / VOICES;
-    for (staff_idx_t staffIdx = item->staffIdx(); staffIdx <= staveSpan; staffIdx++) {
+    staff_idx_t minStaff = chord->hasCrossStaffNotes() ? std::min(item->staffIdx(), chord->minVStaffIdx()) : item->staffIdx();
+    staff_idx_t maxStaff = chord->hasCrossStaffNotes() ? std::max(staveSpan, chord->maxVStaffIdx()) : staveSpan;
+    for (staff_idx_t staffIdx = minStaff; staffIdx <= maxStaff; staffIdx++) {
         seg->createShape(staffIdx);
     }
 }
@@ -958,8 +960,10 @@ void TLayout::layoutChordBracket(const ChordBracket* item, Arpeggio::LayoutData*
 
     ldata->setShape(Shape(RectF(0.0, ldata->top, item->absoluteFromSpatium(item->hookLength()), ldata->bottom).normalized(), item));
 
-    const Note* upnote = item->chord()->upNote();
-    ldata->setPosY(upnote->y() + upnote->ldata()->bbox().top());
+    Chord* chord = item->chord();
+    const Note* upnote = chord->upNote();
+    const double upDelta = chord->hasCrossStaffNotes() ? chord->staffYDelta(upnote->vStaffIdx()) : 0.0;
+    ldata->setPosY(upnote->y() + upDelta + upnote->ldata()->bbox().top());
 
     Shape chordShape = getChordsShape(item);
     Shape itemShape = item->shape().translated(PointF(0.0, item->ldata()->pos().y()));
@@ -975,10 +979,11 @@ void TLayout::layoutChordBracket(const ChordBracket* item, Arpeggio::LayoutData*
 
     // Loop through staves spanned & regenerate chord shape
     // This makes sure the arpeggio's shape is added to the shape of each chord it spans
-    Chord* chord = item->chord();
     Segment* seg = chord->segment();
     staff_idx_t staveSpan = (item->track() + item->span() - 1) / VOICES;
-    for (staff_idx_t staffIdx = item->staffIdx(); staffIdx <= staveSpan; staffIdx++) {
+    staff_idx_t minStaff = chord->hasCrossStaffNotes() ? std::min(item->staffIdx(), chord->minVStaffIdx()) : item->staffIdx();
+    staff_idx_t maxStaff = chord->hasCrossStaffNotes() ? std::max(staveSpan, chord->maxVStaffIdx()) : staveSpan;
+    for (staff_idx_t staffIdx = minStaff; staffIdx <= maxStaff; staffIdx++) {
         seg->createShape(staffIdx);
     }
 }
@@ -2446,8 +2451,12 @@ void TLayout::layoutFingering(const Fingering* item, Fingering::LayoutData* ldat
             const Measure* measure = segment->measure();
             double sp = item->spatium();
             double md = item->minDistance().val() * sp;
-            const SysStaff* ss = measure->system()->staff(chord->vStaffIdx());
-            const Staff* vStaff = chord->staff();           // TODO: use current height at tick
+            const staff_idx_t noteStaffIdx = note->vStaffIdx();
+            const SysStaff* ss = measure->system()->staff(noteStaffIdx);
+            const Staff* vStaff = item->score()->staff(noteStaffIdx);
+            if (!vStaff) {
+                vStaff = chord->staff();
+            }
 
             LD_CONDITION(measure->ldata()->isSetPos());
             LD_CONDITION(segment->ldata()->isSetPos());
@@ -2486,10 +2495,20 @@ void TLayout::layoutFingering(const Fingering* item, Fingering::LayoutData* ldat
                     }
                     // force extra space above staff & chord (but not other fingerings)
                     double top = 0.0;
-                    if (chord->up() && chord->beam() && stem) {
-                        top = std::min(0.0, stem->y() + stem->ldata()->bbox().top());
+                    if (chord->up() && chord->beam() && stem && chord->upNote()->vStaffIdx() == noteStaffIdx) {
+                        const double yDelta = (chord->hasCrossStaffNotes() && stem->ldata()->crossStaffLaidOut)
+                                              ? stem->ldata()->crossStaffEndYDelta
+                                              : 0.0;
+                        top = std::min(0.0, stem->y() - yDelta + stem->ldata()->bbox().top());
                     } else {
                         const Note* un = chord->upNote();
+                        if (chord->hasCrossStaffNotes()) {
+                            for (const Note* n : chord->notes()) {
+                                if (n->vStaffIdx() == noteStaffIdx) {
+                                    un = n;
+                                }
+                            }
+                        }
                         top = std::min(0.0, un->y() + un->ldata()->bbox().top());
                     }
                     top -= md;
@@ -2516,10 +2535,21 @@ void TLayout::layoutFingering(const Fingering* item, Fingering::LayoutData* ldat
                     }
                     // force extra space below staff & chord (but not other fingerings)
                     double bottom;
-                    if (!chord->up() && chord->beam() && stem) {
-                        bottom = std::max(vStaff->staffHeight(item->tick()), stem->y() + stem->ldata()->bbox().bottom());
+                    if (!chord->up() && chord->beam() && stem && chord->downNote()->vStaffIdx() == noteStaffIdx) {
+                        const double yDelta = (chord->hasCrossStaffNotes() && stem->ldata()->crossStaffLaidOut)
+                                              ? stem->ldata()->crossStaffEndYDelta
+                                              : 0.0;
+                        bottom = std::max(vStaff->staffHeight(item->tick()), stem->y() - yDelta + stem->ldata()->bbox().bottom());
                     } else {
                         const Note* dn = chord->downNote();
+                        if (chord->hasCrossStaffNotes()) {
+                            for (const Note* n : chord->notes()) {
+                                if (n->vStaffIdx() == noteStaffIdx) {
+                                    dn = n;
+                                    break;
+                                }
+                            }
+                        }
                         bottom = std::max(vStaff->staffHeight(item->tick()), dn->y() + dn->ldata()->bbox().bottom());
                     }
                     bottom += md;
@@ -5283,7 +5313,7 @@ void TLayout::layoutNoteAnchoredLine(SLine* item, EngravingItem::LayoutData* lda
     }
     // if not TAB, angle glissando between notes on the same line
     else {
-        if (startAnchor->line() == endAnchor->line()) {
+        if (startAnchor->vStaffIdx() == endAnchor->vStaffIdx() && startAnchor->line() == endAnchor->line()) {
             startOffset.ry() += _spatium * 0.25 * upDown;
             endOffset.ry() -= _spatium * 0.25 * upDown;
         }
@@ -5304,7 +5334,7 @@ void TLayout::layoutNoteAnchoredLine(SLine* item, EngravingItem::LayoutData* lda
     }
     double startY   = startSeg->ldata()->pos().y();
     double yTot = endSeg->ldata()->pos().y() + endSeg->ipos2().y() - startY;
-    yTot -= yStaffDifference(endSeg->system(), startSeg->system(), track2staff(item->track2()));
+    yTot -= yStaffDifference(endSeg->system(), startSeg->system(), endAnchor->vStaffIdx());
     double ratio = muse::divide(yTot, xTot, 1.0);
     // interpolate y-coord of intermediate points across total width and height
     double xCurr = 0.0;
@@ -5316,7 +5346,7 @@ void TLayout::layoutNoteAnchoredLine(SLine* item, EngravingItem::LayoutData* lda
         segm->rypos2() = yCurr - segm->ldata()->pos().y();           // position segm. end point at yCurr
         // next segment shall start where this segment stopped
         SpannerSegment* nextSeg = item->segmentAt(i + 1);
-        yCurr += yStaffDifference(nextSeg->system(), segm->system(), track2staff(item->track2()));
+        yCurr += yStaffDifference(nextSeg->system(), segm->system(), endAnchor->vStaffIdx());
         segm = nextSeg;
         segm->rypos2() += segm->ldata()->pos().y() - yCurr;          // adjust next segm. vertical length
         segm->mutldata()->setPosY(yCurr);                                // position next segm. start point at yCurr
@@ -5327,7 +5357,9 @@ void TLayout::layoutNoteAnchoredLine(SLine* item, EngravingItem::LayoutData* lda
     startOffset  *= -1.0;
     endOffset *= -1.0;
     // Look at chord shapes (but don't consider lyrics)
-    Shape startCRShape = startChord->shape();
+    Shape startCRShape = startChord->hasCrossStaffNotes()
+                         ? startChord->shapeForStaff(startAnchor->vStaffIdx())
+                         : startChord->shape();
     startCRShape.remove_if([](ShapeElement& s) {
         if (!s.item() || s.item()->isLyrics()) {
             return true;
@@ -5351,7 +5383,10 @@ void TLayout::layoutNoteAnchoredLine(SLine* item, EngravingItem::LayoutData* lda
             endYBelow = upDown == 1 ? endYBelow : noteMiddle + llWidth;
         }
 
-        endOffset.rx() -= endAnchor->pos().x() - endChord->shape().leftMostEdgeAtHeight(endYAbove, endYBelow);
+        const Shape endCRShape = endChord->hasCrossStaffNotes()
+                                 ? endChord->shapeForStaff(endAnchor->vStaffIdx())
+                                 : endChord->shape();
+        endOffset.rx() -= endAnchor->pos().x() - endCRShape.leftMostEdgeAtHeight(endYAbove, endYBelow);
     }
     // Add note distance
     const double lineNoteDist = 0.25 * item->spatium(); // TODO: style
