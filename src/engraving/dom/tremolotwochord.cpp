@@ -505,12 +505,25 @@ void TremoloTwoChord::clearBeamSegments()
 
 int TremoloTwoChord::maxCRMove() const
 {
-    return std::max(m_chord1->staffMove(), m_chord2->staffMove());
+    return std::max(m_chord1->maxNoteStaffMove(), m_chord2->maxNoteStaffMove());
 }
 
 int TremoloTwoChord::minCRMove() const
 {
-    return std::min(m_chord1->staffMove(), m_chord2->staffMove());
+    return std::min(m_chord1->minNoteStaffMove(), m_chord2->minNoteStaffMove());
+}
+
+bool TremoloTwoChord::isValidCrossStaffIdx(int c) const
+{
+    if (!BeamBase::isValidCrossStaffIdx(c)) {
+        return false;
+    }
+    for (const Chord* ch : { m_chord1, m_chord2 }) {
+        if (ch && ch->minNoteStaffMove() < c && c <= ch->maxNoteStaffMove()) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // used for palettes

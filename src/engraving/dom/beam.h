@@ -136,6 +136,8 @@ public:
     void setMinMove(int val) { m_minCRMove = val; }
     int maxCRMove() const override { return m_maxCRMove; }
     void setMaxMove(int val) { m_maxCRMove = val; }
+    bool isValidCrossStaffIdx(int c) const override;
+    bool defaultCrossStaffUp() const override;
 
     void addSkyline(Skyline&);
 

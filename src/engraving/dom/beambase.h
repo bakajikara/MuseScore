@@ -22,6 +22,8 @@
 #ifndef MU_ENGRAVING_BEAMBASE_H
 #define MU_ENGRAVING_BEAMBASE_H
 
+#include <optional>
+
 #include "engravingitem.h"
 
 namespace mu::engraving {
@@ -87,6 +89,8 @@ public:
     int crossStaffIdx() const;
     int defaultCrossStaffIdx() const;
     bool acceptCrossStaffMove(int move) const;
+    virtual bool isValidCrossStaffIdx(int c) const;
+    virtual bool defaultCrossStaffUp() const { return m_up; }
 
     bool up() const { return m_up; }
     void setUp(bool v) { m_up = v; }
@@ -180,6 +184,13 @@ public:
         CrossStaffBeamPosition crossStaffBeamPos = CrossStaffBeamPosition::INVALID;
         const Chord* limitingChordAbove = nullptr; // <-
         const Chord* limitingChordBelow = nullptr; // <- For cross-staff spacing and centering
+        std::optional<bool> defaultCrossStaffUp;
+
+        void reset() override
+        {
+            EngravingItem::LayoutData::reset();
+            defaultCrossStaffUp.reset();
+        }
 
         void setAnchors(PointF startA, PointF endA) { startAnchor = startA; endAnchor = endA; }
         bool isValid() const override { return !(beamType == BeamType::INVALID); }
