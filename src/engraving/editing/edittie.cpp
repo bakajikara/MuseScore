@@ -142,7 +142,7 @@ muse::Ret EditTie::cmdAddTie(Score* score, bool addToChord)
 
         ChordRest* cr = nullptr;
         Chord* c = note->chord();
-        int staffMove = c->staffMove();
+        int staffMove = note->staffMove();
 
         // set cursor at position after note
         if (c->isGraceBefore()) {
@@ -187,8 +187,15 @@ muse::Ret EditTie::cmdAddTie(Score* score, bool addToChord)
         Note* n = nullptr;
         if (addToChord && cr->isChord()) {
             Chord* chord = toChord(cr);
-            Note* nn = chord->findNote(note->pitch());
-            if (nn && nn->tpc() == note->tpc()) {
+            Note* nn = nullptr;
+            for (Note* cand : chord->notes()) {
+                if (cand->pitch() == note->pitch() && cand->tpc() == note->tpc()
+                    && cand->vStaffIdx() == note->vStaffIdx() && !cand->tieBack()) {
+                    nn = cand;
+                    break;
+                }
+            }
+            if (nn) {
                 n = nn;                     // re-use note
             } else {
                 addFlag = true;             // re-use chord
@@ -198,9 +205,13 @@ muse::Ret EditTie::cmdAddTie(Score* score, bool addToChord)
         // if no note to re-use, create one
         NoteVal nval(note->noteVal());
         if (!n) {
-            n = NoteInput::addPitch(tx, score, nval, addFlag);
-            if (staffMove != 0) {
-                score->undo(new ChangeChordStaffMove(n->chord(), staffMove));
+            n = NoteInput::addPitch(tx, score, nval, addFlag, nullptr, staffMove);
+            if (n && staffMove != 0) {
+                for (Note* tiedNote : n->tiedNotes()) {
+                    if (tiedNote->staffMove() != staffMove) {
+                        score->undo(new ChangeNoteStaffMove(tiedNote, staffMove));
+                    }
+                }
             }
         } else {
             score->select(n);
@@ -225,12 +236,10 @@ muse::Ret EditTie::cmdAddTie(Score* score, bool addToChord)
                 } else {
                     note = nnote;
                     is.setLastSegment(is.segment());
-                    nnote = NoteInput::addPitch(tx, score, nval, true);
-                }
-            }
-            if (staffMove != 0) {
-                for (Note* tiedNote : n->tiedNotes()) {
-                    score->undo(new ChangeChordStaffMove(tiedNote->chord(), staffMove));
+                    nnote = NoteInput::addPitch(tx, score, nval, true, nullptr, staffMove);
+                    if (nnote && staffMove != 0 && nnote->staffMove() != staffMove) {
+                        score->undo(new ChangeNoteStaffMove(nnote, staffMove));
+                    }
                 }
             }
         }
@@ -330,8 +339,22 @@ Tie* EditTie::cmdToggleTie(Score* score)
             continue;
         }
 
-        // Tie to next appropriate note in selection
+        // Tie to next appropriate note in selection, preferring the same staff before falling back across staves
+        auto staffUnisonIdx = [](const Note* target) {
+            int idx = 0;
+            for (const Note* sibling : target->chord()->notes()) {
+                if (sibling == target) {
+                    break;
+                }
+                if (sibling->pitch() == target->pitch() && sibling->vStaffIdx() == target->vStaffIdx()) {
+                    ++idx;
+                }
+            }
+            return idx;
+        };
+        const int noteStaffUnisonIdx = staffUnisonIdx(note);
         Note* note2 = nullptr;
+        size_t note2Idx = muse::nidx;
 
         for (size_t j = i + 1; j < noteList.size(); ++j) {
             Note* candidateNote = noteList[j];
@@ -340,13 +363,23 @@ Tie* EditTie::cmdToggleTie(Score* score)
             }
             const bool samePart = note->part() == candidateNote->part();
             const bool samePitch = note->pitch() == candidateNote->pitch();
-            const bool sameUnisonIdx = note->unisonIndex() == candidateNote->unisonIndex();
             const bool diffTick = note->tick() != candidateNote->tick();
-            if (samePart && samePitch && sameUnisonIdx && diffTick) {
+            if (!samePart || !samePitch || !diffTick) {
+                continue;
+            }
+            if (note->vStaffIdx() == candidateNote->vStaffIdx()
+                && noteStaffUnisonIdx == staffUnisonIdx(candidateNote)) {
                 note2 = candidateNote;
-                noteList[j] = nullptr;
+                note2Idx = j;
                 break;
             }
+            if (!note2 && note->unisonIndex() == candidateNote->unisonIndex()) {
+                note2 = candidateNote;
+                note2Idx = j;
+            }
+        }
+        if (note2 && note2Idx != muse::nidx) {
+            noteList[note2Idx] = nullptr;
         }
 
         if (!(note && note2)) {

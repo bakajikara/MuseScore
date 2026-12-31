@@ -107,19 +107,38 @@ void MeasureLayout::layout2(Measure* item, LayoutContext& ctx)
     //---------------------------------------------------
 
     auto layoutCrossStaffTies = [](Chord* chord, Measure* item, const Fraction& stick, LayoutContext& ctx) ->void {
+        const bool chordHasCross = chord->hasCrossStaffNotes();
+        std::vector<TieSegment*> stackedForwardTies;
+        std::vector<TieSegment*> stackedBackwardTies;
+        bool laidOutLv = false;
         for (Note* note : chord->notes()) {
             Tie* tieFor = note->tieFor();
             Tie* tieBack = note->tieBack();
             LaissezVib* lv = note->laissezVib();
-            if (lv && lv->isCrossStaff()) {
+            if (!laidOutLv && lv && (lv->isCrossStaff() || chordHasCross)) {
                 SlurTieLayout::layoutLaissezVibChord(chord, ctx);
+                laidOutLv = true;
             }
-            if (tieFor && !lv && tieFor->isCrossStaff()) {
-                SlurTieLayout::layoutTieFor(tieFor, item->system());
+            const bool endChordHasCross = tieFor && tieFor->endNote() && tieFor->endNote()->chord()
+                                          && tieFor->endNote()->chord()->hasCrossStaffNotes();
+            if (tieFor && !lv && (tieFor->isCrossStaff() || chordHasCross || endChordHasCross)) {
+                TieSegment* ts = SlurTieLayout::layoutTieFor(tieFor, item->system());
+                if (ts && (chordHasCross || endChordHasCross)) {
+                    stackedForwardTies.push_back(ts);
+                }
             }
-            if (tieBack && tieBack->tick() < stick && tieBack->isCrossStaff()) {
-                SlurTieLayout::layoutTieBack(tieBack, item->system(), ctx);
+            if (tieBack && tieBack->tick() < stick && (tieBack->isCrossStaff() || chordHasCross)) {
+                TieSegment* ts = SlurTieLayout::layoutTieBack(tieBack, item->system(), ctx);
+                if (ts && chordHasCross) {
+                    stackedBackwardTies.push_back(ts);
+                }
             }
+        }
+        if (stackedForwardTies.size() >= 2) {
+            SlurTieLayout::resolveVerticalTieCollisions(stackedForwardTies);
+        }
+        if (stackedBackwardTies.size() >= 2) {
+            SlurTieLayout::resolveVerticalTieCollisions(stackedBackwardTies);
         }
     };
 

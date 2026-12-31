@@ -533,6 +533,29 @@ Note* searchTieNote(const Note* note, const Segment* nextSegment, const bool dis
         return nullptr;
     }
 
+    auto findMatchingNoteOnStaff = [](const Chord* targetChord, int pitch, staff_idx_t targetStaff, int unisonIdxOnStaff) -> Note* {
+        int idx = 0;
+        for (Note* n : targetChord->notes()) {
+            if (n->pitch() == pitch && n->vStaffIdx() == targetStaff) {
+                if (idx == unisonIdxOnStaff) {
+                    return n;
+                }
+                ++idx;
+            }
+        }
+        return nullptr;
+    };
+
+    int idx1 = 0;
+    for (const Note* n : note->chord()->notes()) {
+        if (n == note) {
+            break;
+        }
+        if (n->pitch() == note->pitch() && n->vStaffIdx() == note->vStaffIdx()) {
+            ++idx1;
+        }
+    }
+
     if (chord->isGraceBefore()) {
         chord = toChord(chord->ownershipParent());
 
@@ -541,7 +564,10 @@ Note* searchTieNote(const Note* note, const Segment* nextSegment, const bool dis
         size_t index = note->chord()->graceIndex();
         for (Chord* c : chord->graceNotes()) {
             if (c->graceIndex() == index + 1) {
-                note2 = c->findNote(note->pitch());
+                note2 = findMatchingNoteOnStaff(c, note->pitch(), note->vStaffIdx(), idx1);
+                if (!note2) {
+                    note2 = c->findNote(note->pitch());
+                }
                 if (note2) {
                     return note2;
                 }
@@ -549,7 +575,10 @@ Note* searchTieNote(const Note* note, const Segment* nextSegment, const bool dis
         }
 
         // try to tie to note in parent chord
-        note2 = chord->findNote(note->pitch());
+        note2 = findMatchingNoteOnStaff(chord, note->pitch(), note->vStaffIdx(), idx1);
+        if (!note2) {
+            note2 = chord->findNote(note->pitch());
+        }
         if (note2) {
             return note2;
         }
@@ -564,7 +593,10 @@ Note* searchTieNote(const Note* note, const Segment* nextSegment, const bool dis
         std::vector<Chord*> gna = chord->graceNotesAfter();
         if (!gna.empty()) {
             Chord* gc = gna.front();
-            note2 = gc->findNote(note->pitch());
+            note2 = findMatchingNoteOnStaff(gc, note->pitch(), note->vStaffIdx(), idx1);
+            if (!note2) {
+                note2 = gc->findNote(note->pitch());
+            }
             if (note2) {
                 return note2;
             }
@@ -573,7 +605,6 @@ Note* searchTieNote(const Note* note, const Segment* nextSegment, const bool dis
     // at this point, chord is a regular chord, not a grace chord
     // and we are looking for a note in the *next* chord (grace or regular)
 
-    int idx1 = note->unisonIndex();
     Part* part = chord->part();
     const TrackRange trackRange = part->trackRange();
     for (track_idx_t track = trackRange.startTrack; track < trackRange.endTrack; ++track) {
@@ -582,7 +613,7 @@ Note* searchTieNote(const Note* note, const Segment* nextSegment, const bool dis
             continue;
         }
         Chord* c = toChord(e);
-        if (c->vStaffIdx() != chord->vStaffIdx()) {
+        if (!c->hasNotesOnStaff(note->vStaffIdx())) {
             // this check is needed as we are iterating over all staves to capture cross-staff chords
             continue;
         }
@@ -590,14 +621,14 @@ Note* searchTieNote(const Note* note, const Segment* nextSegment, const bool dis
         std::vector<Chord*> gnb = c->graceNotesBefore();
         if (!gnb.empty()) {
             Chord* gc = gnb.front();
-            Note* gn2 = gc->findNote(note->pitch());
+            Note* gn2 = findMatchingNoteOnStaff(gc, note->pitch(), note->vStaffIdx(), idx1);
             if (gn2) {
                 return gn2;
             }
         }
         int idx2 = 0;
         for (Note* n : c->notes()) {
-            if (n->pitch() == note->pitch()) {
+            if (n->pitch() == note->pitch() && n->vStaffIdx() == note->vStaffIdx()) {
                 if (idx1 == idx2) {
                     if (!note2 || c->track() == chord->track()) {
                         note2 = n;

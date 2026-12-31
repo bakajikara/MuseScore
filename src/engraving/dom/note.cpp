@@ -4157,9 +4157,10 @@ bool Note::hasAnotherStraightAboveOrBelow(bool above) const
         return false;
     }
 
+    const staff_idx_t myStaff = vStaffIdx();
     const double limitDiff = 0.5 * spatium();
     for (Note* note : notes) {
-        if (note == this) {
+        if (note == this || note->vStaffIdx() != myStaff) {
             continue;
         }
         if (std::fabs(note->pos().x() - pos().x()) > limitDiff) {

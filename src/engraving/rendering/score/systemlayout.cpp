@@ -2089,6 +2089,28 @@ void SystemLayout::layoutTies(Chord* ch, System* system, const Fraction& stick, 
     if (!staff->show()) {
         return;
     }
+
+    auto addTieToSkyline = [system, ch](TieSegment* ts, const Tie* t, const Note* refNote) {
+        if (!ts || !ts->addToSkyline()) {
+            return;
+        }
+        // Skip diagonal ties spanning two different staves during Pass 1 before staff distances exist
+        if (ts->isSingleType() && t->startNote() && t->endNote()
+            && t->startNote()->vStaffIdx() != t->endNote()->vStaffIdx()) {
+            return;
+        }
+        const staff_idx_t targetStaff = refNote ? refNote->vStaffIdx() : ch->staffIdx();
+        if (targetStaff >= system->staves().size() || !system->staff(targetStaff)->show()) {
+            return;
+        }
+        const staff_idx_t segStaff = ts->isEndType() ? ts->vStaffIdx() : t->staffIdx();
+        double yDiff = 0.0;
+        if (targetStaff != segStaff && segStaff < system->staves().size()) {
+            yDiff = system->staff(targetStaff)->y() - system->staff(segStaff)->y();
+        }
+        system->staff(targetStaff)->skyline().add(ts->shape().translate(ts->pos() - PointF(0.0, yDiff)));
+    };
+
     std::vector<TieSegment*> stackedForwardTies;
     std::vector<TieSegment*> stackedBackwardTies;
     for (Note* note : ch->notes()) {
@@ -2096,7 +2118,7 @@ void SystemLayout::layoutTies(Chord* ch, System* system, const Fraction& stick, 
         if (t && !t->isLaissezVib()) {
             TieSegment* ts = SlurTieLayout::layoutTieFor(t, system);
             if (ts && ts->addToSkyline()) {
-                staff->skyline().add(ts->shape().translate(ts->pos()));
+                addTieToSkyline(ts, t, note);
                 stackedForwardTies.push_back(ts);
             }
         }
@@ -2105,7 +2127,7 @@ void SystemLayout::layoutTies(Chord* ch, System* system, const Fraction& stick, 
             if (note->incomingPartialTie() || t->startNote()->tick() < stick) {
                 TieSegment* ts = SlurTieLayout::layoutTieBack(t, system, ctx);
                 if (ts && ts->addToSkyline()) {
-                    staff->skyline().add(ts->shape().translate(ts->pos()));
+                    addTieToSkyline(ts, t, note);
                     stackedBackwardTies.push_back(ts);
                 }
             }
