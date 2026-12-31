@@ -28,6 +28,7 @@
 
 #include "translation.h"
 
+#include "editchord.h"
 #include "editerror.h"
 #include "editmeasures.h"
 #include "editnote.h"
@@ -309,12 +310,19 @@ NoteVal NoteInput::noteValForPosition(const Score* score, Position pos, Accident
 //---------------------------------------------------------
 
 Note* NoteInput::addNote(Transaction&, Score* score, Chord* chord, const NoteVal& noteVal, bool forceAccidental,
-                         const std::set<SymId>& articulationIds, InputState* externalInputState)
+                         const std::set<SymId>& articulationIds, InputState* externalInputState, int staffMove)
 {
     InputState& is = externalInputState ? (*externalInputState) : score->inputState();
 
     Note* note = Factory::createNote(chord);
     note->setTrack(chord->track());
+    if (staffMove != 0) {
+        note->setStaffMove(staffMove);
+        note->checkStaffMoveValidity();
+        if (note->staffMove() == 0 && note->storedStaffMove() != 0) {
+            note->setStaffMove(0);
+        }
+    }
     note->setNval(noteVal);
     score->undoAddElement(note);
     if (forceAccidental) {
@@ -353,7 +361,7 @@ Note* NoteInput::addNote(Transaction&, Score* score, Chord* chord, const NoteVal
 }
 
 Note* NoteInput::addNoteToTiedChord(Transaction& tx, Score* score, Chord* chord, const NoteVal& noteVal, bool forceAccidental,
-                                    const std::set<SymId>& articulationIds)
+                                    const std::set<SymId>& articulationIds, int staffMove)
 {
     IF_ASSERT_FAILED(!chord->notes().empty()) {
         return nullptr;
@@ -361,8 +369,15 @@ Note* NoteInput::addNoteToTiedChord(Transaction& tx, Score* score, Chord* chord,
     Note* referenceNote = chord->notes().at(0);
 
     while (true) {
-        // don't add note if it is already part of tied notes previously
-        if (referenceNote->chord()->findNote(noteVal.pitch)) {
+        // don't add note if it is already part of tied notes previously on the same staff
+        bool alreadyPresent = false;
+        for (const Note* existing : referenceNote->chord()->notes()) {
+            if (existing->pitch() == noteVal.pitch && existing->staffMove() == staffMove) {
+                alreadyPresent = true;
+                break;
+            }
+        }
+        if (alreadyPresent) {
             return nullptr;
         }
         if (!referenceNote->tieBack() || referenceNote->incomingPartialTie()) {
@@ -376,7 +391,7 @@ Note* NoteInput::addNoteToTiedChord(Transaction& tx, Score* score, Chord* chord,
 
     while (referenceNote->tieFor()) {
         chord = referenceNote->chord();
-        newNote = addNote(tx, score, chord, noteVal, forceAccidental, articulationIds);
+        newNote = addNote(tx, score, chord, noteVal, forceAccidental, articulationIds, nullptr, staffMove);
         if (!newNote) {
             return nullptr;
         }
@@ -401,7 +416,7 @@ Note* NoteInput::addNoteToTiedChord(Transaction& tx, Score* score, Chord* chord,
     }
 
     chord = referenceNote->chord();
-    newNote = addNote(tx, score, chord, noteVal, forceAccidental, articulationIds);
+    newNote = addNote(tx, score, chord, noteVal, forceAccidental, articulationIds, nullptr, staffMove);
 
     if (!newNote) {
         return nullptr;
@@ -423,7 +438,8 @@ Note* NoteInput::addNoteToTiedChord(Transaction& tx, Score* score, Chord* chord,
 //   addPitch
 //---------------------------------------------------------
 
-Note* NoteInput::addPitch(Transaction& tx, Score* score, NoteVal& nval, bool addFlag, InputState* externalInputState)
+Note* NoteInput::addPitch(Transaction& tx, Score* score, NoteVal& nval, bool addFlag, InputState* externalInputState,
+                          std::optional<int> staffMove)
 {
     InputState& is = externalInputState ? (*externalInputState) : score->inputState();
 
@@ -437,7 +453,7 @@ Note* NoteInput::addPitch(Transaction& tx, Score* score, NoteVal& nval, bool add
             LOGD("NoteInput::addPitch: cr %s", c ? c->typeName() : "zero");
             return nullptr;
         }
-        return addPitchToChord(tx, score, nval, toChord(c), externalInputState);
+        return addPitchToChord(tx, score, nval, toChord(c), externalInputState, /* forceAccidental */ false, staffMove);
     }
 
     if (is.beyondScore()) {
@@ -503,6 +519,17 @@ Note* NoteInput::addPitch(Transaction& tx, Score* score, NoteVal& nval, bool add
         }
     }
 
+    if (note && staffMove.has_value() && *staffMove != 0) {
+        for (Note* tiedNote : note->tiedNotes()) {
+            if (tiedNote->staffMove() != *staffMove) {
+                score->undo(new ChangeNoteStaffMove(tiedNote, *staffMove));
+                if (tiedNote->staffMove() == 0 && tiedNote->storedStaffMove() != 0) {
+                    tiedNote->setStaffMove(0);
+                }
+            }
+        }
+    }
+
     if (is.slur()) {
         //
         // extend slur
@@ -546,13 +573,22 @@ Note* NoteInput::addPitch(Transaction& tx, Score* score, NoteVal& nval, bool add
 }
 
 Note* NoteInput::addPitchToChord(Transaction& tx, Score* score, NoteVal& nval, Chord* chord, InputState* externalInputState,
-                                 bool forceAccidental)
+                                 bool forceAccidental, std::optional<int> staffMove)
 {
     IF_ASSERT_FAILED(chord) {
         return nullptr;
     }
 
     InputState& is = externalInputState ? (*externalInputState) : score->inputState();
+
+    int resolvedStaffMove = 0;
+    if (staffMove.has_value()) {
+        resolvedStaffMove = *staffMove;
+    } else if (EngravingItem* el = score->selection().element(); el && el->isNote() && toNote(el)->chord() == chord) {
+        resolvedStaffMove = toNote(el)->staffMove();
+    } else {
+        resolvedStaffMove = chord->staffMove();
+    }
 
     auto isTied = [](const Chord* ch) {
         if (ch->notes().empty()) {
@@ -564,12 +600,12 @@ Note* NoteInput::addPitchToChord(Transaction& tx, Score* score, NoteVal& nval, C
 
     Note* note = nullptr;
     if (isTied(chord)) {
-        note = addNoteToTiedChord(tx, score, chord, nval, forceAccidental);
+        note = addNoteToTiedChord(tx, score, chord, nval, forceAccidental, /* articulationIds */ {}, resolvedStaffMove);
         if (!note) {
-            note = addNote(tx, score, chord, nval, forceAccidental, /* articulationIds */ {}, externalInputState);
+            note = addNote(tx, score, chord, nval, forceAccidental, /* articulationIds */ {}, externalInputState, resolvedStaffMove);
         }
     } else {
-        note = addNote(tx, score, chord, nval, forceAccidental, /* articulationIds */ {}, externalInputState);
+        note = addNote(tx, score, chord, nval, forceAccidental, /* articulationIds */ {}, externalInputState, resolvedStaffMove);
     }
 
     if (is.usingNoteEntryMethod(NoteEntryMethod::REPITCH)) {
@@ -630,7 +666,7 @@ void NoteInput::repeatChord(Transaction& tx, Score* score, const Chord* chord)
     }
     for (const Note* note : notes) {
         NoteVal nval = note->noteVal();
-        addPitch(tx, score, nval, note != notes.front());
+        addPitch(tx, score, nval, note != notes.front(), nullptr, note->staffMove());
     }
 }
 
@@ -1409,9 +1445,15 @@ Ret NoteInput::putNote(Transaction& tx, Score* score, const Position& p, bool re
                     }
                 }
             } else {                            // not TAB
-                // if a note with the same pitch already exists in the chord, remove it
+                // if a note with the same pitch already exists in the chord on the clicked staff, remove it
                 Chord* chord = toChord(cr);
-                Note* note = chord->findNote(nval.pitch);
+                Note* note = nullptr;
+                for (Note* cand : chord->notes()) {
+                    if (cand->pitch() == nval.pitch && cand->vStaffIdx() == p.staffIdx) {
+                        note = cand;
+                        break;
+                    }
+                }
                 if (note) {
                     if (chord->notes().size() > 1) {
                         score->undoRemoveElement(note);
@@ -1436,8 +1478,9 @@ Ret NoteInput::putNote(Transaction& tx, Score* score, const Position& p, bool re
     if (addToChord && cr->isChord()) {
         // if adding, add!
         Chord* chord = toChord(cr);
+        const int targetStaffMove = static_cast<int>(p.staffIdx) - static_cast<int>(chord->staffIdx());
         if (shouldAddAsTied) {
-            Note* n = addNoteToTiedChord(tx, score, chord, nval, forceAccidental, is.articulationIds());
+            Note* n = addNoteToTiedChord(tx, score, chord, nval, forceAccidental, is.articulationIds(), targetStaffMove);
             if (!n) {
                 ret = make_ret(Ret::Code::UnknownError);
             }
@@ -1445,7 +1488,7 @@ Ret NoteInput::putNote(Transaction& tx, Score* score, const Position& p, bool re
             is.setAccidentalType(AccidentalType::NONE);
             return ret;
         }
-        Note* note = addNote(tx, score, chord, nval, forceAccidental, is.articulationIds());
+        Note* note = addNote(tx, score, chord, nval, forceAccidental, is.articulationIds(), nullptr, targetStaffMove);
         if (!note) {
             ret = make_ret(Ret::Code::UnknownError);
         }
@@ -1841,7 +1884,8 @@ void NoteInput::addPitch(Transaction& tx, Score* score, int step, bool addFlag, 
             Chord* chord  = note->chord();
             Segment* seg  = chord->segment();
             pos.segment   = seg;
-            pos.staffIdx  = chord->vStaffIdx();
+            pos.staffIdx  = note->vStaffIdx();
+            const int refStaffMove = note->staffMove();
             ClefType clef = score->staff(pos.staffIdx)->clef(seg->tick());
             pos.line      = relStep(step, clef);
             bool error;
@@ -1855,9 +1899,9 @@ void NoteInput::addPitch(Transaction& tx, Score* score, int step, bool addFlag, 
                 forceAccidental = (nval.pitch == nval2.pitch);
             }
             if (is.usingNoteEntryMethod(NoteEntryMethod::REPITCH)) {
-                addPitchToChord(tx, score, nval, chord, /* externalInputState */ nullptr, forceAccidental);
+                addPitchToChord(tx, score, nval, chord, /* externalInputState */ nullptr, forceAccidental, refStaffMove);
             } else {
-                addNote(tx, score, chord, nval, forceAccidental, is.articulationIds());
+                addNote(tx, score, chord, nval, forceAccidental, is.articulationIds(), nullptr, refStaffMove);
             }
             is.setAccidentalType(AccidentalType::NONE);
             return;

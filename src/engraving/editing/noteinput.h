@@ -87,13 +87,14 @@ public:
     static NoteVal noteValForPosition(const Score* score, Position pos, AccidentalType at, bool& error);
 
     static Note* addNote(Transaction& tx, Score* score, Chord* chord, const NoteVal& noteVal, bool forceAccidental = false,
-                         const std::set<SymId>& articulationIds = {}, InputState* externalInputState = nullptr);
+                         const std::set<SymId>& articulationIds = {}, InputState* externalInputState = nullptr, int staffMove = 0);
     static Note* addNoteToTiedChord(Transaction& tx, Score* score, Chord* chord, const NoteVal& noteVal, bool forceAccidental = false,
-                                    const std::set<SymId>& articulationIds = {});
+                                    const std::set<SymId>& articulationIds = {}, int staffMove = 0);
 
-    static Note* addPitch(Transaction& tx, Score* score, NoteVal& nval, bool addFlag, InputState* externalInputState = nullptr);
+    static Note* addPitch(Transaction& tx, Score* score, NoteVal& nval, bool addFlag, InputState* externalInputState = nullptr,
+                          std::optional<int> staffMove = std::nullopt);
     static Note* addPitchToChord(Transaction& tx, Score* score, NoteVal& nval, Chord* chord, InputState* externalInputState = nullptr,
-                                 bool forceAccidental = false);
+                                 bool forceAccidental = false, std::optional<int> staffMove = std::nullopt);
 
     static Note* addMidiPitch(Transaction& tx, Score* score, int pitch, bool addFlag, bool allowTransposition);
     static void repeatChord(Transaction& tx, Score* score, const Chord* chord);

@@ -354,6 +354,60 @@ void EditChord::doRemoveAllNoteParentheses(Chord* chord, Parenthesis* leftParen)
 
 void ChangeChordStaffMove::flip()
 {
+    if (chordRest->isChord()) {
+        Chord* chord = toChord(chordRest);
+        const std::vector<Note*>& notes = chord->notes();
+        std::vector<std::pair<Note*, int> > targetMoves;
+        targetMoves.reserve(notes.size());
+        if (m_hasNoteStaffMoves) {
+            for (const auto& [note, move] : m_noteStaffMoves) {
+                if (std::find(notes.begin(), notes.end(), note) != notes.end()) {
+                    targetMoves.emplace_back(note, move);
+                }
+            }
+        } else {
+            for (Note* note : notes) {
+                targetMoves.emplace_back(note, staffMove);
+            }
+        }
+
+        std::vector<std::pair<Note*, int> > oldMoves;
+        oldMoves.reserve(targetMoves.size());
+        bool changed = false;
+        for (const auto& [note, targetMove] : targetMoves) {
+            const int oldMove = note->staffMove();
+            const staff_idx_t oldStaff = note->vStaffIdx();
+            oldMoves.emplace_back(note, oldMove);
+
+            note->setStaffMove(targetMove);
+            note->checkStaffMoveValidity();
+            if (note->vStaffIdx() != oldStaff || note->staffMove() != oldMove) {
+                changed = true;
+            }
+        }
+        chord->triggerLayout();
+        if (!changed) {
+            return;
+        }
+
+        for (const auto& [note, newMove] : targetMoves) {
+            for (EngravingObject* e : note->linkList()) {
+                Note* linkedNote = toNote(e);
+                if (linkedNote == note) {
+                    continue;
+                }
+                linkedNote->setStaffMove(newMove);
+                linkedNote->checkStaffMoveValidity();
+                if (Chord* linkedChord = linkedNote->chord()) {
+                    linkedChord->triggerLayout();
+                }
+            }
+        }
+        m_noteStaffMoves = std::move(oldMoves);
+        m_hasNoteStaffMoves = true;
+        return;
+    }
+
     int v = chordRest->staffMove();
     staff_idx_t oldStaff = chordRest->vStaffIdx();
 
@@ -372,6 +426,38 @@ void ChangeChordStaffMove::flip()
         cr->setStaffMove(staffMove);
         cr->checkStaffMoveValidity();
         cr->triggerLayout();
+    }
+    staffMove = v;
+}
+
+//---------------------------------------------------------
+//   ChangeNoteStaffMove
+//---------------------------------------------------------
+
+void ChangeNoteStaffMove::flip()
+{
+    int v = note->staffMove();
+    staff_idx_t oldStaff = note->vStaffIdx();
+
+    note->setStaffMove(staffMove);
+    note->checkStaffMoveValidity();
+    if (Chord* chord = note->chord()) {
+        chord->triggerLayout();
+    }
+    if (note->vStaffIdx() == oldStaff && note->staffMove() == v) {
+        return;
+    }
+
+    for (EngravingObject* e : note->linkList()) {
+        Note* n = toNote(e);
+        if (n == note) {
+            continue;
+        }
+        n->setStaffMove(staffMove);
+        n->checkStaffMoveValidity();
+        if (Chord* linkedChord = n->chord()) {
+            linkedChord->triggerLayout();
+        }
     }
     staffMove = v;
 }

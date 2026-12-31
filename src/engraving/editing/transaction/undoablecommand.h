@@ -91,6 +91,7 @@ enum class CommandType : signed char {
     ChangePitch,
     ChangeFretting,
     ChangeVelocity,
+    ChangeNoteStaffMove,
 
     // ChordRest
     ChangeChordStaffMove,

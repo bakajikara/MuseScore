@@ -346,7 +346,7 @@ void EditNote::changeAccidental(Score* score, Note* note, AccidentalType acciden
         return;
     }
     Fraction tick = segment->tick();
-    Staff* estaff = score->staff(chord->vStaffIdx());
+    Staff* estaff = score->staff(note->vStaffIdx());
     if (!estaff) {
         return;
     }
@@ -492,7 +492,8 @@ void EditNote::upDown(Score* score, bool up, UpDownMode mode)
         Fraction tick     = oNote->chord()->tick();
         Staff* staff = oNote->staff();
         Part* part   = oNote->originPart();
-        Key key      = staff->key(tick);
+        const Staff* noteVStaff = score->staff(oNote->vStaffIdx());
+        Key key      = noteVStaff ? noteVStaff->key(tick) : staff->key(tick);
         int tpc1     = oNote->tpc1();
         int tpc2     = oNote->tpc2();
         int pitch    = oNote->pitch();
@@ -589,11 +590,12 @@ void EditNote::upDown(Score* score, bool up, UpDownMode mode)
             {
                 Note* firstTiedNote = oNote->firstTiedNote();
                 int newLine = firstTiedNote->line() + (up ? -1 : 1);
-                Staff* vStaff = score->staff(firstTiedNote->chord()->vStaffIdx());
+                const staff_idx_t vStaffIdx = firstTiedNote->vStaffIdx();
+                Staff* vStaff = score->staff(vStaffIdx);
 
                 bool error = false;
                 AccidentalVal accOffs = firstTiedNote->chord()->measure()->findAccidental(
-                    firstTiedNote->chord()->segment(), firstTiedNote->chord()->vStaffIdx(), newLine, error);
+                    firstTiedNote->chord()->segment(), vStaffIdx, newLine, error);
                 if (error) {
                     accOffs = Accidental::subtype2value(AccidentalType::NONE);
                 }
