@@ -103,6 +103,7 @@ class Skyline
 {
     SkylineLine _north;
     SkylineLine _south;
+    staff_idx_t m_staffIdx = muse::nidx;
 
 public:
     Skyline()
@@ -112,6 +113,9 @@ public:
     void add(const Shape& s);
     void add(const ShapeElement& r);
     void add(const RectF& r, EngravingItem* item) { add(ShapeElement(r, item)); }
+
+    staff_idx_t staffIdx() const { return m_staffIdx; }
+    void setStaffIdx(staff_idx_t idx) { m_staffIdx = idx; }
 
     // TODO: avoid passing down minHorizontalClearance (in future it must be done
     // item-by-item similar to what we do for horizontal spacing)

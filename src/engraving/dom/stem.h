@@ -83,6 +83,15 @@ public:
     struct LayoutData : public EngravingItem::LayoutData {
         LineF line;
         double beamCorrection = 0.0;
+        bool crossStaffLaidOut = false;
+        double crossStaffEndYDelta = 0.0;
+
+        void reset() override
+        {
+            EngravingItem::LayoutData::reset();
+            crossStaffLaidOut = false;
+            crossStaffEndYDelta = 0.0;
+        }
     };
     DECLARE_LAYOUTDATA_METHODS(Stem)
 

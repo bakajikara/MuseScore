@@ -315,6 +315,7 @@ void BeamLayout::layout2(Beam* item, const LayoutContext& ctx, const std::vector
         return;
     }
     bool isJianpuStaff = item->onJianpuStaff();
+    const bool applyCrossStaffDelta = item->cross() || hasCrossStaffChord(item);
     for (ChordRest* chordRest : chordRests) {
         if (chordRest->isChord() || isJianpuStaff) {
             if (!startCr) {
@@ -325,7 +326,7 @@ void BeamLayout::layout2(Beam* item, const LayoutContext& ctx, const std::vector
             }
 
             if (chordRest->isChord()) {
-                ChordLayout::layoutStem(toChord(chordRest), ctx);
+                ChordLayout::layoutStem(toChord(chordRest), ctx, applyCrossStaffDelta);
             }
         }
     }
@@ -420,7 +421,7 @@ bool BeamLayout::isStartOfNonCrossBeam(ChordRest* cr)
 {
     Beam* b = cr->beam();
     if (b && b->elements().front() == cr) {
-        if (b->cross()) {
+        if (b->cross() || hasCrossStaffChord(b)) {
             return false;
         }
 
@@ -440,6 +441,46 @@ bool BeamLayout::isStartOfCrossBeam(ChordRest* cr)
     }
 
     return false;
+}
+
+bool BeamLayout::hasCrossStaffChord(const Beam* beam)
+{
+    if (!beam) {
+        return false;
+    }
+    for (const ChordRest* cr : beam->elements()) {
+        if (cr && cr->isChord() && toChord(cr)->hasCrossStaffNotes()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void BeamLayout::addCrossBeamToSkyline(Beam* beam, System* system)
+{
+    if (!beam || !system || beam->beamSegments().empty() || !beam->addToSkyline()) {
+        return;
+    }
+
+    const BeamBase::CrossStaffBeamPosition crossPos = beam->ldata()->crossStaffBeamPos;
+    if (crossPos != BeamBase::CrossStaffBeamPosition::ABOVE
+        && crossPos != BeamBase::CrossStaffBeamPosition::BELOW) {
+        return;
+    }
+
+    const size_t nstaves = system->staves().size();
+    if (nstaves == 0 || beam->staffIdx() >= nstaves) {
+        return;
+    }
+
+    const int closestMove = (crossPos == BeamBase::CrossStaffBeamPosition::ABOVE)
+                            ? beam->minCRMove()
+                            : beam->maxCRMove();
+    const int rawTarget = static_cast<int>(beam->staffIdx()) + closestMove;
+    const staff_idx_t targetStaff = static_cast<staff_idx_t>(
+        std::clamp(rawTarget, 0, static_cast<int>(nstaves) - 1));
+    const double yDiff = system->staff(beam->staffIdx())->y() - system->staff(targetStaff)->y();
+    system->staff(targetStaff)->skyline().add(beam->beamSegments().front()->shape().translate(PointF(0.0, yDiff)));
 }
 
 //---------------------------------------------------------

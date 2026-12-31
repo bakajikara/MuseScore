@@ -1738,6 +1738,7 @@ void SystemLayout::createSkylines(const ElementsToLayout& elementsToLayout, Layo
         SysStaff* ss = system->staff(staffIdx);
         Skyline& skyline = ss->skyline();
         skyline.clear();
+        skyline.setStaffIdx(staffIdx);
         for (Measure* m : elementsToLayout.measures) {
             if (m->staffLines(staffIdx)->addToSkyline()) {
                 ss->skyline().add(m->staffLines(staffIdx)->ldata()->bbox().translated(m->pos()), m->staffLines(staffIdx));
@@ -1766,6 +1767,19 @@ void SystemLayout::createSkylines(const ElementsToLayout& elementsToLayout, Layo
                     for (EngravingItem* e : s.elist()) {
                         if (!e) {
                             continue;
+                        }
+                        if (e->isChord()) {
+                            Chord* chord = toChord(e);
+                            if (chord->hasCrossStaffNotes() && chord->vStaffIdx() != staffIdx) {
+                                if (chord->hasNotesOnStaff(staffIdx) && chord->addToSkyline()) {
+                                    const Staff* dstStaff = ctx.dom().staff(staffIdx);
+                                    const StaffType* dstSt = dstStaff ? dstStaff->staffType(s.tick()) : nullptr;
+                                    const PointF dstOffset(0.0, dstSt ? dstSt->yoffset().val() * chord->spatium() : 0.0);
+                                    Shape dstShape = chord->shapeForStaff(staffIdx);
+                                    skyline.add(dstShape.translate(chord->pos() + p + dstOffset));
+                                }
+                                continue;
+                            }
                         }
                         track_idx_t effectiveTrack = e->vStaffIdx() * VOICES + e->voice();
                         if (effectiveTrack < strack || effectiveTrack >= etrack) {
@@ -2385,8 +2399,15 @@ void SystemLayout::layout2(System* system, LayoutContext& ctx)
 double SystemLayout::minVertSpaceForCrossStaffBeams(System* system, staff_idx_t staffIdx1, staff_idx_t staffIdx2, LayoutContext& ctx)
 {
     double minSpace = -DBL_MAX;
+    const Staff* staff1 = ctx.dom().staff(staffIdx1);
+    const Staff* staff2 = ctx.dom().staff(staffIdx2);
     track_idx_t startTrack = staffIdx1 * VOICES;
     track_idx_t endTrack = staffIdx2 * VOICES + VOICES;
+    if (staff1 && staff2 && staff1->part() == staff2->part()) {
+        const TrackRange range = staff1->part()->trackRange();
+        startTrack = range.startTrack;
+        endTrack = range.endTrack;
+    }
     for (MeasureBase* mb : system->measures()) {
         if (!mb->isMeasure()) {
             continue;
@@ -2418,7 +2439,7 @@ double SystemLayout::minVertSpaceForCrossStaffBeams(System* system, staff_idx_t 
                     const Chord* chord = toChord(cr);
                     double minStemLength = BeamTremoloLayout::minStemLength(chord, beam->ldata()) * (chord->spatium() / 4);
                     bool isUnderCrossBeam = cr->isBelowCrossBeam(beam);
-                    if (isUnderCrossBeam && chord->vStaffIdx() == staffIdx2) {
+                    if (isUnderCrossBeam && chord->minVStaffIdx() == staffIdx2) {
                         const Note* topNote = chord->upNote();
                         double noteLimit = topNote->y() - minStemLength;
                         if (noteLimit < limitFromBelow) {
@@ -2426,7 +2447,7 @@ double SystemLayout::minVertSpaceForCrossStaffBeams(System* system, staff_idx_t 
                             limitingChordBelow = chord;
                         }
                         limitFromBelow = std::min(limitFromBelow, noteLimit);
-                    } else if (!isUnderCrossBeam && chord->vStaffIdx() == staffIdx1) {
+                    } else if (!isUnderCrossBeam && chord->maxVStaffIdx() == staffIdx1) {
                         const Note* bottomNote = chord->downNote();
                         double noteLimit = bottomNote->y() + minStemLength;
                         if (noteLimit > limitFromAbove) {

@@ -28,6 +28,7 @@
 #include "../dom/arpeggio.h"
 #include "../dom/beam.h"
 #include "../dom/chord.h"
+#include "../dom/note.h"
 #include "../dom/stem.h"
 #include "../dom/tremolotwochord.h"
 
@@ -47,10 +48,21 @@ void Skyline::add(const ShapeElement& r)
     if (item && item->isStem()) {
         Chord* chord = toStem(item)->chord();
         if (chord) {
+            const staff_idx_t targetStaff = m_staffIdx != muse::nidx ? m_staffIdx : chord->vStaffIdx();
+            if (chord->hasCrossStaffNotes()) {
+                for (const Note* note : chord->notes()) {
+                    const staff_idx_t noteStaff = note->vStaffIdx();
+                    if (noteStaff < targetStaff) {
+                        crossNorth = true;
+                    } else if (noteStaff > targetStaff) {
+                        crossSouth = true;
+                    }
+                }
+            }
             Beam* beam = chord->beam();
             TremoloTwoChord* tremolo = chord->tremoloTwoChord();
             bool isCross = (beam && beam->cross())
-                           || (tremolo && tremolo->chord1()->staffMove() != tremolo->chord2()->staffMove());
+                           || (tremolo && tremolo->minCRMove() != tremolo->maxCRMove());
             if (isCross) {
                 std::vector<ChordRest*> elements;
                 if (beam) {
@@ -58,19 +70,39 @@ void Skyline::add(const ShapeElement& r)
                 } else if (tremolo) {
                     elements = { tremolo->chord1(), tremolo->chord2() };
                 }
-                int thisStaffMove = chord->staffMove();
-                if (thisStaffMove < 0) {
-                    crossNorth = true;
-                } else if (thisStaffMove > 0) {
-                    crossSouth = true;
-                }
-                for (ChordRest* element : elements) {
-                    int staffMove = element->staffMove();
-                    if (staffMove < thisStaffMove) {
-                        crossNorth = true;
+                if (chord->hasCrossStaffNotes()) {
+                    for (ChordRest* element : elements) {
+                        if (!element) {
+                            continue;
+                        }
+                        const staff_idx_t elemMinStaff = element->isChord() ? toChord(element)->minVStaffIdx() : element->vStaffIdx();
+                        const staff_idx_t elemMaxStaff = element->isChord() ? toChord(element)->maxVStaffIdx() : element->vStaffIdx();
+                        if (elemMinStaff < targetStaff) {
+                            crossNorth = true;
+                        }
+                        if (elemMaxStaff > targetStaff) {
+                            crossSouth = true;
+                        }
                     }
-                    if (staffMove > thisStaffMove) {
+                } else {
+                    int thisStaffMove = chord->staffMove();
+                    if (thisStaffMove < 0) {
+                        crossNorth = true;
+                    } else if (thisStaffMove > 0) {
                         crossSouth = true;
+                    }
+                    for (ChordRest* element : elements) {
+                        if (!element) {
+                            continue;
+                        }
+                        int elemMinMove = element->isChord() ? toChord(element)->minNoteStaffMove() : element->staffMove();
+                        int elemMaxMove = element->isChord() ? toChord(element)->maxNoteStaffMove() : element->staffMove();
+                        if (elemMinMove < thisStaffMove) {
+                            crossNorth = true;
+                        }
+                        if (elemMaxMove > thisStaffMove) {
+                            crossSouth = true;
+                        }
                     }
                 }
             }

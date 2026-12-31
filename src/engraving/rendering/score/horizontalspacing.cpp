@@ -684,8 +684,100 @@ void HorizontalSpacing::moveRightAlignedSegments(std::vector<SegmentPosition>& p
 }
 
 void HorizontalSpacing::checkCollisionsWithCrossStaffStems(const Segment* thisSeg, const Segment* nextSeg, staff_idx_t staffIdx,
-                                                           double& curMinDist)
+                                                           double& curMinDist, double squeezeFactor)
 {
+    auto buildPiercingStemShape = [staffIdx](const Chord* chord) -> Shape {
+        Shape stemShape;
+        if (!chord || !chord->hasCrossStaffNotes() || !chord->stem()
+            || !chord->stem()->visible() || !chord->stem()->ldata()->isSetShape()) {
+            return stemShape;
+        }
+        const staff_idx_t minStaff = chord->minVStaffIdx();
+        const staff_idx_t maxStaff = chord->maxVStaffIdx();
+        if (staffIdx < minStaff || staffIdx > maxStaff) {
+            return stemShape;
+        }
+        const Stem* stem = chord->stem();
+        const RectF stemRect = stem->shape().bbox().translated(stem->pos() + chord->pos());
+        double topY = -100000.0;
+        double bottomY = 100000.0;
+        if (staffIdx == minStaff) {
+            topY = chord->upNote()->pos().y();
+        } else if (staffIdx == maxStaff) {
+            bottomY = chord->downNote()->pos().y();
+        }
+        stemShape.add(RectF(stemRect.left(), topY, stemRect.width(), bottomY - topY), stem);
+        return stemShape;
+    };
+
+    auto filterNonStemBlockingItems = [](const Shape& shape) -> Shape {
+        Shape filtered = shape;
+        filtered.remove_if([](const ShapeElement& el) {
+            const EngravingItem* item = el.item();
+            return !item || item->isLyrics() || item->isHarmony() || item->isFretDiagram();
+        });
+        return filtered;
+    };
+
+    Shape filteredNextShape;
+    bool nextShapeBuilt = false;
+    auto checkLeftChord = [&](const Chord* chord) {
+        const Shape stemShape = buildPiercingStemShape(chord);
+        if (stemShape.empty()) {
+            return;
+        }
+        if (!nextShapeBuilt) {
+            filteredNextShape = filterNonStemBlockingItems(nextSeg->staffShape(staffIdx));
+            nextShapeBuilt = true;
+        }
+        const double minDist = minHorizontalDistance(stemShape, filteredNextShape, chord->stem()->spatium(), squeezeFactor);
+        curMinDist = std::max(curMinDist, minDist);
+    };
+
+    Shape filteredThisShape;
+    bool thisShapeBuilt = false;
+    auto checkRightChord = [&](const Chord* chord) {
+        const Shape stemShape = buildPiercingStemShape(chord);
+        if (stemShape.empty()) {
+            return;
+        }
+        if (!thisShapeBuilt) {
+            filteredThisShape = filterNonStemBlockingItems(thisSeg->staffShape(staffIdx));
+            thisShapeBuilt = true;
+        }
+        const double minDist = minHorizontalDistance(filteredThisShape, stemShape, chord->stem()->spatium(), squeezeFactor);
+        curMinDist = std::max(curMinDist, minDist);
+    };
+
+    for (const EngravingItem* el : thisSeg->elist()) {
+        if (!el || !el->isChord()) {
+            continue;
+        }
+        const Chord* chord = toChord(el);
+        checkLeftChord(chord);
+        if (!chord->graceNotes().empty() && chord->endTick() == nextSeg->tick()
+            && nextSeg->hasElements(staff2track(chord->staffIdx()), staff2track(chord->staffIdx() + 1) - 1)) {
+            for (const Chord* grace : chord->graceNotes()) {
+                if (grace->isGraceAfter()) {
+                    checkRightChord(grace);
+                }
+            }
+        }
+    }
+
+    for (const EngravingItem* el : nextSeg->elist()) {
+        if (!el || !el->isChord()) {
+            continue;
+        }
+        const Chord* chord = toChord(el);
+        checkRightChord(chord);
+        for (const Chord* grace : chord->graceNotes()) {
+            if (grace->isGraceBefore()) {
+                checkRightChord(grace);
+            }
+        }
+    }
+
     std::vector<ChordRest*> itemsToCheck;
     itemsToCheck.reserve(VOICES);
 
@@ -1348,7 +1440,7 @@ double HorizontalSpacing::minHorizontalDistance(const Segment* f, const Segment*
         }
 
         if (f->isChordRestType() && ns->isChordRestType()) {
-            checkCollisionsWithCrossStaffStems(f, ns, staffIdx, d);
+            checkCollisionsWithCrossStaffStems(f, ns, staffIdx, d, squeezeFactor);
         }
 
         ww = std::max(ww, d);

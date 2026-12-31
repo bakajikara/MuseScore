@@ -37,6 +37,7 @@ class ChordRest;
 class Measure;
 class Score;
 class Segment;
+class System;
 }
 
 namespace mu::engraving::rendering::score {
@@ -50,6 +51,8 @@ public:
 
     static bool isStartOfNonCrossBeam(ChordRest* cr);
     static bool isStartOfCrossBeam(ChordRest* cr);
+    static bool hasCrossStaffChord(const Beam* beam);
+    static void addCrossBeamToSkyline(Beam* beam, System* system);
     static void createBeams(LayoutContext& ctx, Measure* measure);
     static void restoreBeams(Measure* m, LayoutContext& ctx);
     static bool measureMayHaveBeamsJoinedIntoNext(const Measure* measure);

@@ -118,7 +118,7 @@ private:
     static void checkLargeTimeSigAgainstRightMargin(std::vector<SegmentPosition>& segPositions);
     static void moveRightAlignedSegments(std::vector<SegmentPosition>& placedSegments, const HorizontalSpacingContext& ctx);
     static void checkCollisionsWithCrossStaffStems(const Segment* thisSeg, const Segment* nextSeg, staff_idx_t staffIdx,
-                                                   double& curMinDist);
+                                                   double& curMinDist, double squeezeFactor = 1.0);
 
     static double chordRestSegmentNaturalWidth(Segment* segment, HorizontalSpacingContext& ctx);
     static double computeSegmentDurationStretch(const Segment* curSeg, const Segment* prevSeg);

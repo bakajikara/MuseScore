@@ -5571,14 +5571,48 @@ void TLayout::layoutStem(const Stem* item, Stem::LayoutData* ldata, const Layout
             // in other TAB types, no correction
         } else { // non-TAB
             // move stem start to note attach point
-            Note* note = up ? item->chord()->downNote() : item->chord()->upNote();
+            const Chord* chord = item->chord();
+            const bool hasCross = chord->hasCrossStaffNotes();
+            const bool useCrossDelta = hasCross && ldata->crossStaffLaidOut;
+            const Note* note = nullptr;
+            double stemBaseY = 0.0;
+            if (useCrossDelta) {
+                const Note* upNote = chord->upNote();
+                const Note* downNote = chord->downNote();
+                const double upNoteY = upNote->ldata()->pos().y() + chord->staffYDelta(upNote->vStaffIdx());
+                const double downNoteY = downNote->ldata()->pos().y() + chord->staffYDelta(downNote->vStaffIdx());
+                if (up) {
+                    if (downNoteY >= upNoteY) {
+                        note = downNote;
+                        stemBaseY = downNoteY;
+                    } else {
+                        note = upNote;
+                        stemBaseY = upNoteY;
+                    }
+                } else {
+                    if (upNoteY <= downNoteY) {
+                        note = upNote;
+                        stemBaseY = upNoteY;
+                    } else {
+                        note = downNote;
+                        stemBaseY = downNoteY;
+                    }
+                }
+            } else {
+                if (hasCross) {
+                    note = up ? chord->upNote() : chord->downNote();
+                } else {
+                    note = up ? chord->downNote() : chord->upNote();
+                }
+                stemBaseY = note->ldata()->pos().y();
+            }
             if ((up && !note->ldata()->mirror.value(LD_ACCESS::BAD)) || (!up && note->ldata()->mirror.value(LD_ACCESS::BAD))) {
                 y1 = note->stemUpSE().y();
             } else {
                 y1 = note->stemDownNW().y();
             }
 
-            ldata->setPosY(note->ldata()->pos().y());
+            ldata->setPosY(stemBaseY);
         }
 
         const Hook* hook = item->chord()->hook();

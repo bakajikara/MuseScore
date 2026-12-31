@@ -288,6 +288,9 @@ SysStaff* System::insertStaff(int idx)
         staff->bbox().setTop(m_staves[idx - 1]->y() + 6 * spatium());
     }
     m_staves.insert(m_staves.begin() + idx, staff);
+    for (size_t i = static_cast<size_t>(idx); i < m_staves.size(); ++i) {
+        m_staves[i]->skyline().setStaffIdx(i);
+    }
     return staff;
 }
 
@@ -298,6 +301,9 @@ SysStaff* System::insertStaff(int idx)
 void System::removeStaff(int idx)
 {
     m_staves.erase(m_staves.begin() + idx);
+    for (size_t i = static_cast<size_t>(idx); i < m_staves.size(); ++i) {
+        m_staves[i]->skyline().setStaffIdx(i);
+    }
 }
 
 //---------------------------------------------------------
