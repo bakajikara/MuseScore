@@ -111,6 +111,7 @@
         </Staff>
       <Staff>
         <eid>E_E</eid>
+        <linkedTo>C_C</linkedTo>
         <StaffType group="pitched">
           <name>stdNormal</name>
           </StaffType>
@@ -181,6 +182,7 @@
         <voice>
           <KeySig>
             <eid>N_N</eid>
+            <linkedTo>G_G</linkedTo>
             <concertKey>0</concertKey>
             </KeySig>
           <TimeSig>
@@ -190,10 +192,11 @@
             </TimeSig>
           <Chord>
             <eid>P_P</eid>
-            <staffMove>-1</staffMove>
+            <linkedTo>I_I</linkedTo>
             <durationType>whole</durationType>
             <Note>
               <eid>Q_Q</eid>
+              <linkedTo>J_J</linkedTo>
               <pitch>71</pitch>
               <tpc>19</tpc>
               </Note>

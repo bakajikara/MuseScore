@@ -34,6 +34,20 @@
 
 using namespace mu::engraving;
 
+static bool canMoveBetweenStaves(const Staff* baseStaff, const Staff* sourceStaff, const Staff* targetStaff, const Fraction& tick)
+{
+    if (!baseStaff || !sourceStaff || !targetStaff) {
+        return false;
+    }
+    if (targetStaff->isLinked() != baseStaff->isLinked()) {
+        return false;
+    }
+    const StaffGroup sourceGroup = sourceStaff->staffType(tick)->group();
+    const StaffGroup targetGroup = targetStaff->staffType(tick)->group();
+    return (sourceGroup == StaffGroup::STANDARD || sourceGroup == StaffGroup::JIANPU)
+           && (targetGroup == StaffGroup::STANDARD || targetGroup == StaffGroup::JIANPU);
+}
+
 void EditCrossStaff::moveUp(Transaction&, Score* score, ChordRest* cr)
 {
     Staff* staff  = cr->staff();
@@ -50,10 +64,9 @@ void EditCrossStaff::moveUp(Transaction&, Score* score, ChordRest* cr)
             const int curMove = note->staffMove();
             int nextMove = curMove;
             if (curMove > -1 && rstaffInt + curMove > 0) {
-                const StaffGroup sourceGroup = staves.at(static_cast<size_t>(rstaffInt + curMove))->staffType(cr->tick())->group();
-                const StaffGroup targetGroup = staves.at(static_cast<size_t>(rstaffInt + curMove - 1))->staffType(cr->tick())->group();
-                if ((sourceGroup == StaffGroup::STANDARD || sourceGroup == StaffGroup::JIANPU)
-                    && (targetGroup == StaffGroup::STANDARD || targetGroup == StaffGroup::JIANPU)) {
+                const Staff* sourceStaff = staves.at(static_cast<size_t>(rstaffInt + curMove));
+                const Staff* targetStaff = staves.at(static_cast<size_t>(rstaffInt + curMove - 1));
+                if (canMoveBetweenStaves(staff, sourceStaff, targetStaff, cr->tick())) {
                     nextMove = curMove - 1;
                     anyMoved = true;
                 }
@@ -74,11 +87,9 @@ void EditCrossStaff::moveUp(Transaction&, Score* score, ChordRest* cr)
 
     const std::vector<Staff*>& staves = part->staves();
     // we know that staffMove+rstaff-1 index exists due to the previous condition.
-    const StaffGroup sourceGroup = staff->staffType(cr->tick())->group();
-    const StaffGroup targetGroup = staves.at(rstaff + staffMove - 1)->staffType(cr->tick())->group();
-    if ((sourceGroup != StaffGroup::STANDARD && sourceGroup != StaffGroup::JIANPU)
-        || (targetGroup != StaffGroup::STANDARD && targetGroup != StaffGroup::JIANPU)) {
-        LOGD("User attempted to move a note from/to a staff which does not use standard notation - ignoring.");
+    const Staff* targetStaff = staves.at(rstaff + staffMove - 1);
+    if (!canMoveBetweenStaves(staff, staff, targetStaff, cr->tick())) {
+        LOGD("User attempted to move a note from/to an incompatible or linked staff - ignoring.");
     } else {
         // move the chord up a staff
         score->undo(new ChangeChordStaffMove(cr, staffMove - 1));
@@ -104,10 +115,9 @@ void EditCrossStaff::moveDown(Transaction&, Score* score, ChordRest* cr)
             const int curMove = note->staffMove();
             int nextMove = curMove;
             if (curMove < 1 && rstaffInt + curMove < rstavesInt - 1) {
-                const StaffGroup sourceGroup = staves.at(static_cast<size_t>(rstaffInt + curMove))->staffType(cr->tick())->group();
-                const StaffGroup targetGroup = staves.at(static_cast<size_t>(rstaffInt + curMove + 1))->staffType(cr->tick())->group();
-                if ((sourceGroup == StaffGroup::STANDARD || sourceGroup == StaffGroup::JIANPU)
-                    && (targetGroup == StaffGroup::STANDARD || targetGroup == StaffGroup::JIANPU)) {
+                const Staff* sourceStaff = staves.at(static_cast<size_t>(rstaffInt + curMove));
+                const Staff* targetStaff = staves.at(static_cast<size_t>(rstaffInt + curMove + 1));
+                if (canMoveBetweenStaves(staff, sourceStaff, targetStaff, cr->tick())) {
                     nextMove = curMove + 1;
                     anyMoved = true;
                 }
@@ -129,11 +139,9 @@ void EditCrossStaff::moveDown(Transaction&, Score* score, ChordRest* cr)
 
     const std::vector<Staff*>& staves = part->staves();
     // we know that staffMove+rstaff+1 index exists due to the previous condition.
-    const StaffGroup sourceGroup = staff->staffType(cr->tick())->group();
-    const StaffGroup targetGroup = staves.at(staffMove + rstaff + 1)->staffType(cr->tick())->group();
-    if ((sourceGroup != StaffGroup::STANDARD && sourceGroup != StaffGroup::JIANPU)
-        || (targetGroup != StaffGroup::STANDARD && targetGroup != StaffGroup::JIANPU)) {
-        LOGD("User attempted to move a note from/to a staff which does not use standard notation - ignoring.");
+    const Staff* targetStaff = staves.at(staffMove + rstaff + 1);
+    if (!canMoveBetweenStaves(staff, staff, targetStaff, cr->tick())) {
+        LOGD("User attempted to move a note from/to an incompatible or linked staff - ignoring.");
     } else {
         // move the chord down a staff
         score->undo(new ChangeChordStaffMove(cr, staffMove + 1));
@@ -157,11 +165,10 @@ void EditCrossStaff::moveUp(Transaction&, Score* score, Note* note)
     }
 
     const std::vector<Staff*>& staves = part->staves();
-    const StaffGroup sourceGroup = staves.at(static_cast<size_t>(rstaff + noteStaffMove))->staffType(chord->tick())->group();
-    const StaffGroup targetGroup = staves.at(static_cast<size_t>(rstaff + noteStaffMove - 1))->staffType(chord->tick())->group();
-    if ((sourceGroup != StaffGroup::STANDARD && sourceGroup != StaffGroup::JIANPU)
-        || (targetGroup != StaffGroup::STANDARD && targetGroup != StaffGroup::JIANPU)) {
-        LOGD("User attempted to move a note from/to a staff which does not use standard notation - ignoring.");
+    const Staff* sourceStaff = staves.at(static_cast<size_t>(rstaff + noteStaffMove));
+    const Staff* targetStaff = staves.at(static_cast<size_t>(rstaff + noteStaffMove - 1));
+    if (!canMoveBetweenStaves(staff, sourceStaff, targetStaff, chord->tick())) {
+        LOGD("User attempted to move a note from/to an incompatible or linked staff - ignoring.");
     } else {
         score->undo(new ChangeNoteStaffMove(note, noteStaffMove - 1));
     }
@@ -185,11 +192,10 @@ void EditCrossStaff::moveDown(Transaction&, Score* score, Note* note)
     }
 
     const std::vector<Staff*>& staves = part->staves();
-    const StaffGroup sourceGroup = staves.at(static_cast<size_t>(rstaff + noteStaffMove))->staffType(chord->tick())->group();
-    const StaffGroup targetGroup = staves.at(static_cast<size_t>(rstaff + noteStaffMove + 1))->staffType(chord->tick())->group();
-    if ((sourceGroup != StaffGroup::STANDARD && sourceGroup != StaffGroup::JIANPU)
-        || (targetGroup != StaffGroup::STANDARD && targetGroup != StaffGroup::JIANPU)) {
-        LOGD("User attempted to move a note from/to a staff which does not use standard notation - ignoring.");
+    const Staff* sourceStaff = staves.at(static_cast<size_t>(rstaff + noteStaffMove));
+    const Staff* targetStaff = staves.at(static_cast<size_t>(rstaff + noteStaffMove + 1));
+    if (!canMoveBetweenStaves(staff, sourceStaff, targetStaff, chord->tick())) {
+        LOGD("User attempted to move a note from/to an incompatible or linked staff - ignoring.");
     } else {
         score->undo(new ChangeNoteStaffMove(note, noteStaffMove + 1));
     }
