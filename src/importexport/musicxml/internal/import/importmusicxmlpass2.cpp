@@ -6636,7 +6636,7 @@ static TDuration determineDuration(const bool isRest, const bool measureRest, co
  */
 
 static Chord* findOrCreateChord(Score*, Measure* m,
-                                const Fraction& tick, const int track, const int move,
+                                const Fraction& tick, const int track,
                                 const TDuration duration, const Fraction dura,
                                 BeamMode bm, bool small)
 {
@@ -6660,7 +6660,6 @@ static Chord* findOrCreateChord(Score*, Measure* m,
         setChordRestDuration(c, duration, dura);
         s->add(c);
     }
-    c->setStaffMove(move);
     return c;
 }
 
@@ -7345,7 +7344,7 @@ Note* MusicXmlParserPass2::note(const String& partId,
             // this basically ignores <chord/> errors
             c = findOrCreateChord(m_score, measure,
                                   noteStartTime,
-                                  msTrack + msVoice, msMove,
+                                  msTrack + msVoice,
                                   duration, dura, bm, isSmall || cue);
         } else {
             // grace note
@@ -7422,6 +7421,9 @@ Note* MusicXmlParserPass2::note(const String& partId,
         setNoteHead(note, noteheadFilled);
         if (noteheadParentheses) {
             note->setParenthesesMode(ParenthesesMode::BOTH);
+        }
+        if (!grace && msMove != 0) {
+            note->setStaffMove(msMove);
         }
         colorItem(note, noteheadColor);
         note->setVisible(hasHead && printObject);

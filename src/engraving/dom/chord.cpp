@@ -57,6 +57,7 @@
 #include "score.h"
 #include "segment.h"
 #include "staff.h"
+#include "stafflines.h"
 #include "stafftype.h"
 #include "stem.h"
 #include "stemslash.h"
@@ -270,8 +271,14 @@ std::vector<int> Chord::noteDistances() const
     std::vector<int> distances;
     distances.reserve(m_notes.size());
     for (Note* note : m_notes) {
+        int middleLine = staffMiddleLine;
+        if (note->staffMove() != 0 && score()) {
+            if (const Staff* noteStaff = score()->staff(note->vStaffIdx())) {
+                middleLine = noteStaff->staffTypeForElement(note)->middleLine();
+            }
+        }
         int noteLine = isTabStaff ? note->string() : note->line();
-        distances.push_back(noteLine - staffMiddleLine);
+        distances.push_back(noteLine - middleLine);
     }
     return distances;
 }
@@ -1247,6 +1254,167 @@ PointF Chord::pagePos() const
     }
     p.ry() += system->staffYpage(vStaffIdx()) + staffOffsetY();
     return p;
+}
+
+int Chord::staffMove() const
+{
+    if (m_notes.empty()) {
+        return 0;
+    }
+
+    const int minMove = minNoteStaffMove();
+    const int maxMove = maxNoteStaffMove();
+    if (minMove > 0) {
+        return minMove;
+    }
+    if (maxMove < 0) {
+        return maxMove;
+    }
+    return 0;
+}
+
+void Chord::setStaffMove(int val)
+{
+    for (Note* note : m_notes) {
+        note->setStaffMove(val);
+    }
+}
+
+void Chord::checkStaffMoveValidity()
+{
+    for (Note* note : m_notes) {
+        note->checkStaffMoveValidity();
+    }
+}
+
+bool Chord::isBelowCrossBeam(const BeamBase* beamBase) const
+{
+    return minNoteStaffMove() >= beamBase->crossStaffIdx();
+}
+
+int Chord::minNoteStaffMove() const
+{
+    if (m_notes.empty()) {
+        return 0;
+    }
+
+    int minMove = m_notes.front()->staffMove();
+    for (const Note* note : m_notes) {
+        minMove = std::min(minMove, note->staffMove());
+    }
+    return minMove;
+}
+
+int Chord::maxNoteStaffMove() const
+{
+    if (m_notes.empty()) {
+        return 0;
+    }
+
+    int maxMove = m_notes.front()->staffMove();
+    for (const Note* note : m_notes) {
+        maxMove = std::max(maxMove, note->staffMove());
+    }
+    return maxMove;
+}
+
+bool Chord::hasCrossStaffNotes() const
+{
+    return minNoteStaffMove() != maxNoteStaffMove();
+}
+
+bool Chord::hasNotesOnStaff(staff_idx_t staffIdx) const
+{
+    for (const Note* note : m_notes) {
+        if (note->vStaffIdx() == staffIdx) {
+            return true;
+        }
+    }
+    return false;
+}
+
+staff_idx_t Chord::minVStaffIdx() const
+{
+    if (m_notes.empty()) {
+        return vStaffIdx();
+    }
+
+    staff_idx_t minIdx = m_notes.front()->vStaffIdx();
+    for (const Note* note : m_notes) {
+        minIdx = std::min(minIdx, note->vStaffIdx());
+    }
+    return minIdx;
+}
+
+staff_idx_t Chord::maxVStaffIdx() const
+{
+    if (m_notes.empty()) {
+        return vStaffIdx();
+    }
+
+    staff_idx_t maxIdx = m_notes.front()->vStaffIdx();
+    for (const Note* note : m_notes) {
+        maxIdx = std::max(maxIdx, note->vStaffIdx());
+    }
+    return maxIdx;
+}
+
+staff_idx_t Chord::firstShownVStaffIdx() const
+{
+    if (m_notes.empty() || !score()) {
+        return minVStaffIdx();
+    }
+
+    staff_idx_t firstIdx = muse::nidx;
+    for (const Note* note : m_notes) {
+        const staff_idx_t idx = note->vStaffIdx();
+        const Staff* st = score()->staff(idx);
+        if (st && st->show()) {
+            firstIdx = std::min(firstIdx, idx);
+        }
+    }
+    return firstIdx != muse::nidx ? firstIdx : minVStaffIdx();
+}
+
+staff_idx_t Chord::lastShownVStaffIdx() const
+{
+    if (m_notes.empty() || !score()) {
+        return maxVStaffIdx();
+    }
+
+    staff_idx_t lastIdx = muse::nidx;
+    for (const Note* note : m_notes) {
+        const staff_idx_t idx = note->vStaffIdx();
+        const Staff* st = score()->staff(idx);
+        if (st && st->show()) {
+            lastIdx = (lastIdx == muse::nidx) ? idx : std::max(lastIdx, idx);
+        }
+    }
+    return lastIdx != muse::nidx ? lastIdx : maxVStaffIdx();
+}
+
+double Chord::staffYDelta(staff_idx_t targetStaffIdx) const
+{
+    const staff_idx_t chordStaff = vStaffIdx();
+    if (targetStaffIdx == chordStaff) {
+        return 0.0;
+    }
+
+    const Measure* m = measure();
+    const System* system = m ? m->system() : nullptr;
+    if (!m || !system) {
+        return 0.0;
+    }
+
+    if (targetStaffIdx >= system->staves().size() || chordStaff >= system->staves().size()) {
+        return 0.0;
+    }
+
+    double delta = system->staffYpage(targetStaffIdx) - system->staffYpage(chordStaff);
+    if (!isGrace() && targetStaffIdx < m->mstaves().size() && chordStaff < m->mstaves().size()) {
+        delta += m->staffLines(targetStaffIdx)->y() - m->staffLines(chordStaff)->y();
+    }
+    return delta;
 }
 
 //---------------------------------------------------------

@@ -710,9 +710,11 @@ int convertLine(int lineL2, ClefType clefL, ClefType clefR)
 
 int convertLine(int lineL2, const Note* noteL, const Note* noteR)
 {
+    const Staff* staffL = noteL->score()->staff(noteL->vStaffIdx());
+    const Staff* staffR = noteR->score()->staff(noteR->vStaffIdx());
     return convertLine(lineL2,
-                       noteL->chord()->staff()->clef(noteL->chord()->tick()),
-                       noteR->chord()->staff()->clef(noteR->chord()->tick()));
+                       (staffL ? staffL : noteL->chord()->staff())->clef(noteL->chord()->tick()),
+                       (staffR ? staffR : noteR->chord()->staff())->clef(noteR->chord()->tick()));
 }
 
 //---------------------------------------------------------
@@ -752,15 +754,14 @@ int chromaticPitchSteps(const Note* noteL, const Note* noteR, const int nominalD
     // we cannot use staffL = chord->staff() because that won't correspond to the noteL->line()
     //   in the case the user has pressed Shift-Cmd->Up or Shift-Cmd-Down.
     //   Therefore we have to take staffMove() into account using vStaffIdx().
-    Staff* staffL = noteL->score()->staff(chordL->vStaffIdx());
+    Staff* staffL = noteL->score()->staff(noteL->vStaffIdx());
     ClefType clefL = staffL->clef(tickL);
     // line represents the ledger line of the staff.  0 is the top line, 1, is the space between the top 2 lines,
     //  ... 8 is the bottom line.
     int lineL = noteL->line();
     if (lineL == INVALID_LINE) {
         int absLine = absStep(noteL->tpc(), noteL->epitch());
-        ClefType clef = noteL->staff()->clef(noteL->tick());
-        lineL = relStep(absLine, clef);
+        lineL = relStep(absLine, clefL);
     }
 
     // we use line - deltastep, because lines are oriented from top to bottom, while step is oriented from bottom to top.
@@ -782,13 +783,13 @@ int chromaticPitchSteps(const Note* noteL, const Note* noteR, const int nominalD
             continue;
         }
         Chord* chord = toChord(e);
-        if (chord->vStaffIdx() != chordL->vStaffIdx()) {
+        if (!chord->hasNotesOnStaff(noteL->vStaffIdx())) {
             continue;
         }
         if (!done) {
             if (staffL->isPitchedStaff(segment->tick())) {
                 bool error = false;
-                AccidentalVal acciv2 = measureR->findAccidental(chordR->segment(), chordR->vStaffIdx(), lineR2, error);
+                AccidentalVal acciv2 = measureR->findAccidental(chordR->segment(), noteR->vStaffIdx(), lineR2, error);
                 int acci2 = int(acciv2);
                 // epitch (effective pitch) is a visible pitch so line2pitch returns exactly that.
                 halfsteps = line2pitch(lineL - nominalDiatonicSteps, clefL, Key::C) + acci2 - epitchL;
@@ -1891,6 +1892,12 @@ Lyrics* searchNextLyrics(Segment* s, staff_idx_t staffIdx, int verse, PlacementV
 
 bool noteIsBefore(const Note* n1, const Note* n2)
 {
+    const staff_idx_t s1 = n1->vStaffIdx();
+    const staff_idx_t s2 = n2->vStaffIdx();
+    if (s1 != s2) {
+        return s1 > s2;
+    }
+
     const int l1 = n1->line();
     const int l2 = n2->line();
     if (l1 != l2) {
