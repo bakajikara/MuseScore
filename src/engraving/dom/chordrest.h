@@ -199,6 +199,13 @@ public:
 
     struct LayoutData : public DurationElement::LayoutData {
         ld_field<bool> up = { "[ChordRest] up", true }; // actual stem direction
+        std::vector<std::pair<staff_idx_t, Shape> > crossStaffShapes;
+
+        void reset() override
+        {
+            DurationElement::LayoutData::reset();
+            crossStaffShapes.clear();
+        }
     };
     DECLARE_LAYOUTDATA_METHODS(ChordRest)
 

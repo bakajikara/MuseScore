@@ -51,6 +51,7 @@
 #include "rest.h"
 #include "score.h"
 #include "staff.h"
+#include "stafflines.h"
 #include "staffstate.h"
 #include "system.h"
 #include "systemlockindicator.h"
@@ -2661,6 +2662,18 @@ void Segment::createShape(staff_idx_t staffIdx)
             // Non-standard trills display a cue note that we must add to shape here
             if (e->isChord()) {
                 addArticulationsToShape(toChord(e), s);
+            }
+        } else if (e->isChord()) {
+            const Chord* chord = toChord(e);
+            if (chord->hasNotesOnStaff(staffIdx)) {
+                setVisible(true);
+                if (chord->addToSkyline()) {
+                    const StaffLines* sl = measure() && staffIdx < measure()->mstaves().size()
+                                           ? measure()->staffLines(staffIdx)
+                                           : nullptr;
+                    const PointF targetStaffOffset = sl ? sl->pos() : PointF();
+                    s.add(chord->shapeForStaff(staffIdx).translate(chord->pos() + targetStaffOffset));
+                }
             }
         }
     }

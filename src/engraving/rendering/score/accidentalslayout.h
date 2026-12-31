@@ -42,14 +42,15 @@ using AccidentalGroups = std::vector<std::vector<Accidental*> >;
 class AccidentalsLayout
 {
 public:
-    static void layoutAccidentals(const std::vector<Chord*>& chords, LayoutContext& ctx);
+    static void layoutAccidentals(const std::vector<Chord*>& chords, LayoutContext& ctx, staff_idx_t staffIdx = muse::nidx);
 
 private:
     struct AccidentalsLayoutContext {
-        AccidentalsLayoutContext (std::vector<Accidental*> acc, std::vector<Chord*> ch);
+        AccidentalsLayoutContext (std::vector<Accidental*> acc, std::vector<Chord*> ch, staff_idx_t staffIdx = muse::nidx);
 
         std::vector<Accidental*> allAccidentals;
         std::vector<Chord*> chords;
+        staff_idx_t staffIdx = muse::nidx;
         AccidentalGroups accidentalSubChords;
         std::vector<Accidental*> stackedAccidentals;
         Shape stackedAccidentalsShape;
@@ -103,7 +104,8 @@ private:
     using AccidentalsVectorView = muse::VectorView<Accidental*>;
 
     static void collectAccidentals(const std::vector<Chord*> chords, std::vector<Accidental*>& allAccidentals,
-                                   std::vector<Accidental*>& redundantAccidentals, std::vector<Accidental*>& invisibleAccidentals);
+                                   std::vector<Accidental*>& redundantAccidentals, std::vector<Accidental*>& invisibleAccidentals,
+                                   staff_idx_t staffIdx = muse::nidx);
     static bool accidentalIsRedundant(const Accidental* acc, const std::vector<Accidental*>& allAccidentals);
 
     static void doAccidentalPlacement(AccidentalsLayoutContext& ctx);

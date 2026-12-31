@@ -22,6 +22,7 @@
 #ifndef MU_ENGRAVING_LAYOUTCHORDS_DEV_H
 #define MU_ENGRAVING_LAYOUTCHORDS_DEV_H
 
+#include <map>
 #include <vector>
 
 #include "layoutcontext.h"
@@ -106,7 +107,8 @@ public:
     static double layoutChords2(std::vector<Note*>& notes, bool up, LayoutContext& ctx);
     static void layoutChords3(const std::vector<Chord*>&, const std::vector<Note*>&, const Staff*, LayoutContext& ctx);
     static void layoutLedgerLines(const std::vector<Chord*>& chords, LayoutContext& ctx);
-    static void getNoteListForDots(Chord* c, std::vector<Note*>&, std::vector<Note*>&, std::vector<int>&);
+    static void getNoteListForDots(Chord* c, std::vector<Note*>&, std::vector<Note*>&, std::vector<int>&,
+                                   staff_idx_t targetStaffIdx = muse::nidx);
     static void repositionGraceNotesAfter(Segment* segment, size_t tracks);
     static void appendGraceNotes(Chord* chord);
     static void clearLineAttachPoints(Measure* measure);
@@ -148,7 +150,7 @@ private:
     static void placeDots(const std::vector<Chord*>& chords, const std::vector<Note*>& notes, LayoutContext& ctx);
 
     static void setDotRelativeLine(Note* note, int dotMove, LayoutContext& ctx);
-    static void setDotX(const std::vector<Chord*>& chords, const std::array<double, 3 * VOICES>& dotPos, const Staff* staff,
+    static void setDotX(const std::vector<Chord*>& chords, const std::map<const Chord*, double>& dotPos, const Staff* staff,
                         const double upDotPosX, const double downDotPosX);
 
     static void skipAccidentals(Segment* segment, track_idx_t startTrack, track_idx_t endTrack);
