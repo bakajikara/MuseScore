@@ -584,10 +584,14 @@ void Read400::pasteStaff(Transaction& tx, XmlReader& e, Segment* dst, staff_idx_
                             for (size_t i = 0; i < graceNotes.size(); ++i) {
                                 Chord* gc = graceNotes.at(i);
                                 gc->setGraceIndex(i);
-                                if (gc->vStaffIdx() >= gc->score()->nstaves()) {
-                                    // check if staffMove moves a note to a
-                                    // nonexistent staff
-                                    gc->setStaffMove(0);
+                                // check if staffMove moves a note to a
+                                // nonexistent staff
+                                const staff_idx_t nstaves = gc->score()->nstaves();
+                                for (Note* n : gc->notes()) {
+                                    const int target = static_cast<int>(gc->staffIdx()) + n->staffMove();
+                                    if (target < 0 || static_cast<staff_idx_t>(target) >= nstaves) {
+                                        n->setStaffMove(0);
+                                    }
                                 }
                                 Transpose::transposeChord(gc, tick);
                                 chord->add(gc);

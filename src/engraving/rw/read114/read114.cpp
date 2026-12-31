@@ -686,7 +686,7 @@ static void readNote(Note* note, XmlReader& e, ReadContext& ctx)
         } else if (tag == "offset") {
             e.skipCurrentElement(); // ignore manual layout in older scores
         } else if (tag == "move") {
-            note->chord()->setStaffMove(e.readInt());
+            note->setStaffMove(e.readInt());
         } else if (tag == "head") {
             int i = e.readInt();
             NoteHeadGroup val = Read206::convertHeadGroup(i);
@@ -980,13 +980,19 @@ static void readTremolo(TremoloCompat* t, XmlReader& e, ReadContext& ctx)
 
 static void readChord(Measure* m, Chord* chord, XmlReader& e, ReadContext& ctx)
 {
+    int chordStaffMove = 0;
     while (e.readNextStartElement()) {
         const AsciiStringView tag(e.name());
-        if (tag == "Note") {
+        if (tag == "move") {
+            chordStaffMove = e.readInt();
+        } else if (tag == "Note") {
             Note* note = Factory::createNote(chord);
             // the note needs to know the properties of the track it belongs to
             note->setTrack(chord->track());
             readNote(note, e, ctx);
+            if (note->staffMove() != 0) {
+                chordStaffMove = note->staffMove();
+            }
             chord->add(note);
         } else if (tag == "Attribute" || tag == "Articulation") {
             EngravingItem* el = Read206::readArticulation(chord, e, ctx);
@@ -1016,6 +1022,9 @@ static void readChord(Measure* m, Chord* chord, XmlReader& e, ReadContext& ctx)
         } else {
             e.unknown();
         }
+    }
+    if (chordStaffMove != 0) {
+        chord->setStaffMove(chordStaffMove);
     }
 }
 

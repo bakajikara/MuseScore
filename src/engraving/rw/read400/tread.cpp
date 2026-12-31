@@ -2306,10 +2306,33 @@ void TRead::read(FSymbol* sym, XmlReader& e, ReadContext& ctx)
 
 void TRead::read(Chord* ch, XmlReader& e, ReadContext& ctx)
 {
+    int chordStaffMove = 0;
     while (e.readNextStartElement()) {
-        if (TRead::readProperties(ch, e, ctx)) {
+        const AsciiStringView tag(e.name());
+        if (tag == "staffMove") {
+            chordStaffMove = e.readInt();
+            for (Note* n : ch->notes()) {
+                if (n->staffMove() == 0) {
+                    n->setStaffMove(chordStaffMove);
+                }
+            }
+        } else if (tag == "Note") {
+            Note* note = Factory::createNote(ch);
+            // the note needs to know the properties of the track it belongs to
+            note->setTrack(ch->track());
+            note->setStaffMove(chordStaffMove);
+            TRead::read(note, e, ctx);
+            ch->add(note);
+        } else if (TRead::readProperties(ch, e, ctx)) {
         } else {
             e.unknown();
+        }
+    }
+    const staff_idx_t nstaves = ch->score()->nstaves();
+    for (Note* n : ch->notes()) {
+        const int target = static_cast<int>(ch->staffIdx()) + n->staffMove();
+        if (target < 0 || static_cast<staff_idx_t>(target) >= nstaves) {
+            n->setStaffMove(0);
         }
     }
 
