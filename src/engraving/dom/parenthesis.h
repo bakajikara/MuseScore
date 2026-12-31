@@ -49,6 +49,10 @@ public:
 
     Color curColor(const rendering::PaintOptions& opt) const override;
 
+    staff_idx_t vStaffIdx() const override;
+    PointF pagePos() const override;
+    PointF canvasPos() const override;
+
     struct LayoutData : public EngravingItem::LayoutData
     {
         ld_field<muse::draw::PainterPath> path = "[Parenthesis] path";

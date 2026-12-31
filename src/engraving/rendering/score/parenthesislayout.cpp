@@ -69,7 +69,7 @@ void ParenthesisLayout::layoutChordParentheses(const Chord* chord, const LayoutC
         Parenthesis* rightParen = parenNotesInfo->rightParen();
 
         if (!(leftParen || rightParen)) {
-            return;
+            continue;
         }
         if (leftParen) {
             layoutParenthesis(leftParen, leftParen->mutldata(), ctx);
@@ -80,7 +80,25 @@ void ParenthesisLayout::layoutChordParentheses(const Chord* chord, const LayoutC
         }
 
         bool itemAddToSkyline = chord->autoplace() && !chord->ldata()->isSkipDraw();
-        Shape dummyItemShape = getParentShape(chord);
+        Shape dummyItemShape;
+        if (chord->hasCrossStaffNotes() && !parenNotesInfo->notes().empty()) {
+            const staff_idx_t targetStaffIdx = parenNotesInfo->notes().front()->vStaffIdx();
+            for (const Note* note : chord->notes()) {
+                if (note->vStaffIdx() == targetStaffIdx) {
+                    dummyItemShape.add(note->shape().translate(note->pos()));
+                }
+            }
+            for (const LedgerLine* l : chord->ledgerLines()) {
+                if (l->vStaffIdx() == targetStaffIdx) {
+                    dummyItemShape.add(l->shape().translate(l->pos()));
+                }
+            }
+            dummyItemShape.remove_if([](ShapeElement& s) {
+                return !s.item() || s.item()->isParenthesis() || s.item()->isLaissezVibSegment();
+            });
+        } else {
+            dummyItemShape = getParentShape(chord);
+        }
 
         layoutParentheses(leftParen, rightParen, dummyItemShape, itemAddToSkyline, ctx);
     }
@@ -432,12 +450,17 @@ void ParenthesisLayout::setChordValues(Parenthesis* item, Parenthesis::LayoutDat
 
     assert(!notes.empty());
 
+    const staff_idx_t targetStaffIdx = notes.front()->vStaffIdx();
+    const double baseDelta = chord->staffYDelta(targetStaffIdx);
+
     for (const Note* note : notes) {
-        notesShape.add(getNoteShape(note, item).translated(note->pos()));
+        const double noteDelta = chord->staffYDelta(note->vStaffIdx()) - baseDelta;
+        notesShape.add(getNoteShape(note, item).translated(note->pos() + PointF(0.0, noteDelta)));
     }
 
-    const StaffType* st = chord->staffType();
-    const bool isTab = st->isTabStaff();
+    const Staff* targetStaff = chord->score() ? chord->score()->staff(targetStaffIdx) : chord->staff();
+    const StaffType* st = targetStaff ? targetStaff->staffTypeForElement(item) : chord->staffType();
+    const bool isTab = st && st->isTabStaff();
 
     auto calculateMidPointThickness = [item, ldata, isTab]() -> double {
         const double sp = item->spatium();
