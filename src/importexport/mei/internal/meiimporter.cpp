@@ -303,20 +303,23 @@ ChordRest* MeiImporter::addChordRest(pugi::xml_node node, Measure* measure, int 
         m_plistValueChordRests[meiElement.m_xmlId] = chordRest;
     }
 
+    chordRest->setTrack(track);
+    chordRest->setTicks(duration.fraction());
+    chordRest->setDurationType(TDuration(duration));
+
     // Handle cross-staff notation
     if (staffIdentAtt->HasStaff()) {
         int staffN = staffIdentAtt->GetStaff().front();
         int staffMoveIdx = this->getStaffIndex(staffN);
         int staffMove = (staffMoveIdx - static_cast<int>(track2staff(track)));
-        // Limit staff move to one staff - also, boundaries should be OK since we use getStaffIndex and track2staff previously
-        if (staffMove == -1 || staffMove == 1) {
+        if (staffMove != 0) {
             chordRest->setStaffMove(staffMove);
+            chordRest->checkStaffMoveValidity();
+            if (chordRest->staffMove() == 0) {
+                chordRest->setStaffMove(0);
+            }
         }
     }
-
-    chordRest->setTrack(track);
-    chordRest->setTicks(duration.fraction());
-    chordRest->setDurationType(TDuration(duration));
 
     if (m_readingGraceNotes) {
         // non critical assert
@@ -1878,7 +1881,7 @@ bool MeiImporter::readChord(pugi::xml_node chordNode, Measure* measure, int trac
         int staffN = meiChord.GetStaff().front();
         int staffMoveIdx = this->getStaffIndex(staffN);
         int staffMove = staffMoveIdx - static_cast<int>(track2staff(track));
-        if (staffMove == -1 || staffMove == 1) {
+        if (staffMove != 0) {
             chordStaffMove = staffMove;
         }
     }
@@ -2146,11 +2149,19 @@ bool MeiImporter::readNote(pugi::xml_node noteNode, Measure* measure, int track,
         int staffN = meiNote.GetStaff().front();
         int staffMoveIdx = this->getStaffIndex(staffN);
         int staffMove = staffMoveIdx - static_cast<int>(track2staff(track));
-        if (staffMove == -1 || staffMove == 1) {
+        if (staffMove != 0) {
             note->setStaffMove(staffMove);
+            note->checkStaffMoveValidity();
+            if (note->staffMove() == 0) {
+                note->setStaffMove(0);
+            }
         }
     } else if (defaultStaffMove != 0) {
         note->setStaffMove(defaultStaffMove);
+        note->checkStaffMoveValidity();
+        if (note->staffMove() == 0) {
+            note->setStaffMove(0);
+        }
     }
 
     // read chord lines

@@ -1303,20 +1303,26 @@ staff_idx_t ChordRest::vStaffIdx() const
 
 void ChordRest::checkStaffMoveValidity()
 {
-    if (!staff()) {
+    if (!staff() || !part()) {
         return;
     }
-    staff_idx_t idx = m_staffMove ? vStaffIdx() : staffIdx() + m_storedStaffMove;
+    const int move = m_staffMove ? m_staffMove : m_storedStaffMove;
+    const int targetIdx = static_cast<int>(staffIdx()) + move;
     const Staff* baseStaff = staff();
     const StaffType* baseStaffType = baseStaff->staffTypeForElement(this);
-    const Staff* targetStaff  = score()->staff(idx);
+    const Staff* targetStaff = (targetIdx >= 0 && static_cast<staff_idx_t>(targetIdx) < score()->nstaves())
+                               ? score()->staff(static_cast<staff_idx_t>(targetIdx))
+                               : nullptr;
     const StaffType* targetStaffType = targetStaff ? targetStaff->staffTypeForElement(this) : nullptr;
     // check that destination staff makes sense
     const TrackRange trackRange = part()->trackRange();
     staff_idx_t minStaff = track2staff(trackRange.startTrack);
     staff_idx_t maxStaff = track2staff(trackRange.endTrack);
-    bool isDestinationValid = targetStaff && targetStaff->visible() && idx >= minStaff && idx < maxStaff
-                              && targetStaffType->group() == baseStaffType->group() && targetStaff->isLinked() == baseStaff->isLinked();
+    bool isDestinationValid = targetStaff && targetStaff->visible()
+                              && static_cast<staff_idx_t>(targetIdx) >= minStaff
+                              && static_cast<staff_idx_t>(targetIdx) < maxStaff
+                              && targetStaffType && targetStaffType->group() == baseStaffType->group()
+                              && targetStaff->isLinked() == baseStaff->isLinked();
     if (!isDestinationValid) {
         LOGD("staffMove out of scope %zu + %d min %zu max %zu",
              staffIdx(), m_staffMove, minStaff, maxStaff);
