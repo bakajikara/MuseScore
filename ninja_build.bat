@@ -7,5 +7,6 @@ FOR /f "usebackq tokens=*" %%i in (`%VSWHERE% -latest -products * -requires Micr
 )
 ECHO "VS_INSTALL_DIR: %VS_INSTALL_DIR%"
 CALL "%VS_INSTALL_DIR%\VC\Auxiliary\Build\vcvars64.bat"
+IF EXIST "C:\cmake-3.31.6\cmake-3.31.6-windows-x86_64\bin\cmake.exe" SET "PATH=C:\cmake-3.31.6\cmake-3.31.6-windows-x86_64\bin;%PATH%"
 
 bash ./ninja_build.sh %*
