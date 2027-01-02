@@ -214,7 +214,7 @@ REM -DCMAKE_BUILD_NUMBER=%BUILD_NUMBER% -DCMAKE_BUILD_AUTOUPDATE=%BUILD_AUTOUPDA
       )
    )
    echo Building MuseScore...
-   cmake --build . --config %CONFIGURATION_STR% --target mscore
+   cmake --build . --config %CONFIGURATION_STR% --target mscore -- /m
    GOTO :END
 
 :INSTALL
