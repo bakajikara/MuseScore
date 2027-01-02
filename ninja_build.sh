@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set -e
 # SPDX-License-Identifier: GPL-3.0-only
 # MuseScore-CLA-applies
 #

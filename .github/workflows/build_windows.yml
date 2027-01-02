@@ -1,0 +1,192 @@
+name: 'Build: Windows'
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: 'Platforms to build:'
+        default: 'windows_portable'
+        required: true
+      build_mode:
+        description: 'Build mode: devel, nightly, testing, stable'
+        default: 'stable'
+        required: true
+      publish:
+        description: 'Publish to FTP: on - publish'
+        default: 'off'
+        required: false
+      sentry_project:
+        description: 'Upload symbols and dumps to Sentry'
+        default: ''
+        required: false
+
+concurrency:
+  group: portable-legacy-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build_portable:
+    runs-on: windows-2025
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 3
+
+    - name: Setup CMake 3.31 and build tools
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        $cmakeDir = "C:\cmake-3.31.6"
+        $cmakeZip = "$env:TEMP\cmake-3.31.6-windows-x86_64.zip"
+        Invoke-WebRequest -Uri "https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-windows-x86_64.zip" -OutFile $cmakeZip
+        Expand-Archive -Path $cmakeZip -DestinationPath $cmakeDir -Force
+        $cmakeBin = "$cmakeDir\cmake-3.31.6-windows-x86_64\bin"
+        "$cmakeBin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        & "$cmakeBin\cmake.exe" --version
+
+        if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+          choco install -y ninja
+        }
+        if (-not (Get-Command wget.exe -ErrorAction SilentlyContinue)) {
+          choco install -y wget
+        }
+        if (-not (Get-Command 7z -ErrorAction SilentlyContinue)) {
+          choco install -y 7zip.install
+        }
+        ninja --version
+        7z | Select-Object -First 3
+
+    - name: Configure workflow
+      shell: bash
+      run: |
+        set -euo pipefail
+        bash ./build/ci/tools/make_build_mode_env.sh -e workflow_dispatch -m stable_build
+        BUILD_MODE=$(cat ./build.artifacts/env/build_mode.env)
+
+        bash ./build/ci/tools/make_build_number.sh
+        BUILD_NUMBER=$(cat ./build.artifacts/env/build_number.env)
+
+        UPLOAD_ARTIFACT_NAME="MU4_4.1.1_${BUILD_NUMBER}_Win_portable"
+
+        echo "BUILD_MODE=$BUILD_MODE" >> "$GITHUB_ENV"
+        echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+        echo "UPLOAD_ARTIFACT_NAME=$UPLOAD_ARTIFACT_NAME" >> "$GITHUB_ENV"
+        echo "BUILD_MODE=$BUILD_MODE BUILD_NUMBER=$BUILD_NUMBER UPLOAD_ARTIFACT_NAME=$UPLOAD_ARTIFACT_NAME"
+
+    - name: Setup environment
+      shell: cmd
+      run: |
+        call build\ci\windows\setup.bat --portable ON
+
+    - name: Verify setup dependencies
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        $required = @(
+          "C:\Qt\5.15.2\msvc2019_64\bin\qmake.exe",
+          "C:\Qt\5.15.2\msvc2019_64\bin\lrelease.exe",
+          "C:\musescore_dependencies\dependencies",
+          "C:\vst\VST3_SDK",
+          "C:\portableappslauncher\Launcher\PortableApps.comLauncherGenerator.exe",
+          "C:\portableappsinstaller\Installer\PortableApps.comInstaller.exe"
+        )
+        foreach ($p in $required) {
+          if (-not (Test-Path $p)) {
+            Write-Error "Missing required dependency path: $p"
+            exit 1
+          }
+        }
+        Write-Host "All dependencies verified."
+
+    - name: Make environment file
+      shell: bash
+      run: |
+        set -euo pipefail
+        bash ./build/ci/windows/make_environment.sh
+
+    - name: Generate .qm files
+      shell: bash
+      run: |
+        set -euo pipefail
+        bash ./build/ci/translation/run_lrelease.sh
+        QM_COUNT=$(ls -1 share/locale/*.qm | wc -l)
+        echo "Generated .qm files: $QM_COUNT"
+        if [ "$QM_COUNT" -lt 10 ]; then
+          echo "Too few .qm files generated"
+          exit 1
+        fi
+
+    - name: Build
+      shell: cmd
+      run: |
+        call build\ci\windows\build.bat --portable ON -n %BUILD_NUMBER%
+
+    - name: Verify build output
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        $required = @(
+          "build.install\App\MuseScore\bin\MuseScore4.exe",
+          "build.install\App\AppInfo\appinfo.ini"
+        )
+        foreach ($p in $required) {
+          if (-not (Test-Path $p)) {
+            Write-Error "Missing expected build output: $p"
+            exit 1
+          }
+        }
+        Write-Host "=== appinfo.ini ==="
+        Get-Content "build.install\App\AppInfo\appinfo.ini"
+
+    - name: Package
+      shell: cmd
+      run: |
+        call build\ci\windows\package.bat --portable ON
+
+    - name: Checksum
+      shell: bash
+      run: |
+        set -euo pipefail
+        bash ./build/ci/tools/checksum.sh
+        cat build.artifacts/checksum.txt
+
+    - name: Verify portable package
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        $pafs = @(Get-ChildItem -Path "build.artifacts" -Filter "*.paf.exe")
+        if ($pafs.Count -ne 1) {
+          Write-Error "Expected exactly 1 .paf.exe in build.artifacts, found $($pafs.Count)"
+          Get-ChildItem -Path "build.artifacts" -Recurse
+          exit 1
+        }
+        $paf = $pafs[0]
+        Write-Host "Found package: $($paf.FullName) ($([math]::Round($paf.Length / 1MB, 2)) MB)"
+        if ($paf.Length -lt 50MB) {
+          Write-Error "Package size unexpectedly small: $($paf.Length) bytes"
+          exit 1
+        }
+        $listing = & 7z l $paf.FullName
+        $mustExist = @(
+          "MuseScorePortable.exe",
+          "MuseScore4.exe",
+          "appinfo.ini",
+          "MS Basic.sf3",
+          "musescore_ja.qm"
+        )
+        foreach ($item in $mustExist) {
+          $matches = $listing | Select-String -SimpleMatch $item
+          if (-not $matches) {
+            Write-Error "Expected entry missing from .paf.exe: $item"
+            exit 1
+          }
+          Write-Host "Verified in package: $($matches[0].Line.Trim())"
+        }
+
+    - name: Upload artifacts on GitHub
+      if: ${{ always() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ env.UPLOAD_ARTIFACT_NAME }}
+        path: build.artifacts\

@@ -73,7 +73,7 @@ SET MUSESCORE_BUILD_VST_MODULE=%BUILD_VST%
 SET MUSESCORE_VST3_SDK_PATH=%VST3_SDK_PATH%
 SET MUSESCORE_YOUTUBE_API_KEY=%YOUTUBE_API_KEY%
 
-CALL ninja_build.bat -t installrelwithdebinfo || exit \b 1
+CALL ninja_build.bat -t installrelwithdebinfo || exit /b 1
 
 bash ./build/ci/tools/make_release_channel_env.sh -c %MUSESCORE_BUILD_MODE%
 bash ./build/ci/tools/make_version_env.sh %BUILD_NUMBER%
